@@ -1,0 +1,44 @@
+// GREG Gym — service worker: trzyma pliki aplikacji w pamięci telefonu, żeby działała offline.
+// Po każdej zmianie plików aplikacji podbij VERSION (tu i w app.js) — inaczej iPhone nie pobierze nowej wersji.
+'use strict';
+const VERSION = '1.6.0';
+const CACHE = 'greg-gym-' + VERSION;
+const FILES = [
+  './',
+  './index.html',
+  './app.css',
+  './app.js',
+  './exercises.js',
+  './body.js',
+  './body3d.js',
+  './body.bin',
+  './voice.js',
+  './manifest.webmanifest',
+  './icons/icon-180.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('greg-gym-') && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+// Najpierw pamięć telefonu (działa bez zasięgu), sieć tylko dla brakujących plików.
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  event.respondWith(
+    caches.match(req, { ignoreSearch: true }).then((hit) => {
+      if (hit) return hit;
+      return fetch(req).catch(() => (req.mode === 'navigate' ? caches.match('./index.html') : Response.error()));
+    })
+  );
+});
