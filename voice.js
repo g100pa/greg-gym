@@ -1,7 +1,8 @@
 // GREG Gym — dyktowanie: zdanie po polsku → serie w treningu.
 // v1.7 (wybór Grega): bez osobnego okna i przycisków mikrofonu — jedno pole na górze ekranu treningu.
 // Mowę zamienia na tekst iPhone (🎤 na klawiaturze); tu rozumiemy tekst, np.
-// „wyciskanie na ławce płaskiej 70 kg 8 razy”, „3 serie po 10 przysiad 100 kilo”, „deska minuta”.
+// „wyciskanie na ławce płaskiej 70 kg 8 razy”, „3 serie po 10 przysiad 100 kilo”, „deska minuta”,
+// v1.8 bieg: „bieg 5 km 27 minut”, „bieżnia 3 km w 18:30”, „interwały 6 razy 400 metrów po 1:30”.
 'use strict';
 
 const NUMW = {
@@ -14,9 +15,10 @@ const NUMW = {
 const UNITS = [
   [/^(kg|kilo|kilogram\w*|kilos\w*)$/, 'w'],
   [/^(razy|raz|powt\w*|x)$/, 'r'],
-  [/^seri\w*$/, 'sets'],
+  [/^(seri\w*|odcink\w*)$/, 'sets'],
   [/^(s|sek|sekund\w*)$/, 's'],
   [/^(min|minut\w*)$/, 'min'],
+  [/^(h|godz|godzin\w*)$/, 'h'],
   [/^(m|metr\w*)$/, 'm'],
   [/^(km|kilometr\w*)$/, 'km'],
 ];
@@ -33,6 +35,7 @@ function prep(text) {
   return norm(text)
     .replace(/\b(sztangielk|hantelk)[a-z]*/g, 'hantlami')
     .replace(/(\d),(\d)/g, '$1.$2')
+    .replace(/(\d):(\d)/g, '$1.$2') // „27:30” → „27.30” (czas jak „1,30”)
     .replace(/×/g, ' x ')
     .replace(/(\d)([a-z])/g, '$1 $2')
     .replace(/([a-z])(\d)/g, '$1 $2')
@@ -73,14 +76,17 @@ function parseSegment(seg) {
         else if (u === 'sets') p.sets = Math.round(n);
         else if (u === 's') p.t = (p.t || 0) + n;
         else if (u === 'min') p.t = (p.t || 0) + n * 60;
+        else if (u === 'h') p.t = (p.t || 0) + n * 3600;
         else if (u === 'm') p.d = n;
         else if (u === 'km') p.d = n * 1000;
         i++; continue;
       }
-      if (pv === 'po' && p.r == null) { p.r = Math.round(n); continue; }
+      if (pv === 'po' && p.r == null && !tk.includes('.')) { p.r = Math.round(n); continue; } // „po 1.30” to czas, nie powtórzenia
       p.loose.push(n); p.looseRaw.push(tk);
     } else if (unitOf(tk) === 'min' && tk.startsWith('minut') && !isNum(toks[i - 1])) {
       p.t = (p.t || 0) + 60; // „deska minuta”
+    } else if (unitOf(tk) === 'h' && tk.startsWith('godzin') && !isNum(toks[i - 1])) {
+      p.t = (p.t || 0) + 3600; // „bieg godzina”
     } else if (!FILLER.has(tk) && !unitOf(tk) && tk.length >= 2) {
       p.words.push(tk);
     }
@@ -105,17 +111,18 @@ function rankExercises(words) {
   [...exMap().values()].forEach((e, idx) => {
     // Najlepsze pokrycie jednej nazwy (nazwa albo alias) + ile wypowiedzianych słów pasuje do którejkolwiek z nazw.
     let bestN = 0;
-    const matched = new Set();
+    const matched = new Set(), exact = new Set();
     for (const name of [e.name, ...(e.alias || [])]) {
       const nt = nameTokens(name);
       if (!nt.length) continue;
       const mN = nt.filter((t) => words.some((w) => tokMatch(w, t))).length;
       if (!mN) continue;
       bestN = Math.max(bestN, mN / nt.length);
-      words.forEach((w) => { if (nt.some((t) => tokMatch(w, t))) matched.add(w); });
+      words.forEach((w) => { if (nt.some((t) => tokMatch(w, t))) matched.add(w); if (nt.includes(w)) exact.add(w); });
     }
     if (!bestN) return;
-    let best = 0.6 * bestN + 0.4 * matched.size / words.length;
+    // v1.8: dokładne słowo wygrywa z podobnym początkiem („bieżnia” → Bieżnia, nie Bieg).
+    let best = 0.6 * bestN + 0.4 * matched.size / words.length + 0.1 * exact.size / words.length;
     best += (activeIds.has(e.id) ? 0.08 : 0) + Math.min(counts[e.id] || 0, 10) * 0.004 - idx * 0.0001;
     out.push({ e, sc: best });
   });
@@ -129,6 +136,7 @@ function missingOf(p, type) {
   if (type === 'bw' && p.r == null) m.push('powtórzeń');
   if (type === 'time' && p.t == null) m.push('czasu');
   if (type === 'dist' && p.d == null) m.push('dystansu');
+  if (type === 'run') { if (p.d == null) m.push('dystansu (km)'); if (p.t == null) m.push('czasu'); }
   return m;
 }
 function fillLoose(p, type) {
@@ -141,14 +149,22 @@ function fillLoose(p, type) {
   } else if (type === 'bw') { if (p.r == null && L.length) p.r = Math.round(L.shift()); }
   else if (type === 'time') { if (p.t == null && L.length) { const raw = p.looseRaw[p.looseRaw.length - L.length]; L.shift(); p.t = parseTime(raw); } }
   else if (type === 'dist') { if (p.d == null && L.length) p.d = L.shift(); }
+  else if (type === 'run') {
+    // „6 x 400” → 6 odcinków po 400 m; „6 razy …” → liczba odcinków; kg nie ma sensu.
+    if (p.w != null && p.r != null && p.d == null) { p.sets = p.sets || p.w; p.d = p.r >= 100 ? p.r : p.r * 1000; p.r = null; }
+    if (p.r != null && !p.sets) p.sets = p.r;
+    p.r = null; p.w = null;
+    if (p.d == null && L.length) { const n = L.shift(); p.d = n >= 100 ? n : n * 1000; } // „bieg 5 27” → 5 km
+    if (p.t == null && L.length) { const raw = p.looseRaw[p.looseRaw.length - L.length]; L.shift(); p.t = parseRunTime(raw); } // „27” = 27 min
+    if (p.d != null) p.d = Math.round(p.d);
+  }
   if (type === 'bw' && p.neg && p.w > 0) p.w = -p.w;
 }
 function buildItem(ex, p) {
   fillLoose(p, ex.type);
   const missing = missingOf(p, ex.type);
-  const f2 = TYPES[ex.type].f2, val = { r: p.r, t: p.t, d: p.d }[f2];
-  const s = { w: p.w ?? null };
-  s[f2] = val;
+  const s = {};
+  for (const f of fieldsOf(ex.type)) s[f] = p[f] ?? null; // np. wr: w + r, bieg: d + t
   if (p.warm) s.warm = true;
   const n = Math.min(Math.max(p.sets || 1, 1), 10);
   return { ex, p, missing, sets: Array.from({ length: n }, () => ({ ...s })) };
@@ -200,7 +216,7 @@ function voicePreviewHtml(res) {
     const n = it.sets.length;
     const what = it.missing.length
       ? `Brakuje ${it.missing.join(' i ')} — dopowiedz`
-      : `${n > 1 ? `${n} ${plural(n, 'seria', 'serie', 'serii')}: ` : ''}${esc(setLong(it.sets[0], it.ex.type))}${it.sets[0].warm ? ' · rozgrzewka' : ''}`;
+      : `${n > 1 ? `${n} ${it.ex.type === 'run' ? plural(n, 'odcinek', 'odcinki', 'odcinków') : plural(n, 'seria', 'serie', 'serii')}: ` : ''}${esc(setLong(it.sets[0], it.ex.type))}${it.sets[0].warm ? ' · rozgrzewka' : ''}`;
     return `<div class="list-row"><span aria-hidden="true">${it.missing.length ? '⚠️' : '✅'}</span><div class="grow"><div class="t">${esc(it.ex.name)}</div><div class="s">${what}</div></div></div>`;
   }).join('')}</div>`;
 }

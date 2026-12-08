@@ -2,7 +2,7 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '1.7.1';
+const VERSION = '1.8.0';
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -40,6 +40,22 @@ function parseTime(v) {
   const n = Number(str);
   return Number.isFinite(n) ? n : null;
 }
+// v1.8 bieganie: czas biegu — „27” = 27 min (nie sekundy); „27:30”, „27,30” = 27 min 30 s; „1:05:00” = 1 h 5 min.
+function parseRunTime(v) {
+  if (v === '' || v == null) return null;
+  const str = String(v).trim();
+  return /^\d+$/.test(str) ? Number(str) * 60 : parseTime(str);
+}
+// Dystans biegu w danych = metry (`d`). W polu wpisuje się km („5”, „0,4”); liczba od 100 w górę = metry („400”).
+function parseKm(v) {
+  const n = num(v);
+  if (n == null) return null;
+  return Math.round(n >= 100 ? n : n * 1000);
+}
+const kmIn = (d) => (d == null ? '' : fmtIn(Math.round(d) / 1000));
+const fmtDist = (d) => (d < 1000 ? `${fmt(d, 0)} m` : `${fmt(d / 1000, 2)} km`);
+const paceOf = (s) => (s.d > 0 && s.t > 0 ? s.t / (s.d / 1000) : null); // sekundy na km
+const fmtPace = (v) => `${fmtTime(v)}/km`;
 
 const DF = {
   day: new Intl.DateTimeFormat('pl-PL', { weekday: 'short', day: 'numeric', month: 'short' }),
@@ -112,7 +128,10 @@ const TYPES = {
   bw: { label: 'Masa ciała', cols: ['+kg', 'Powt.'], f2: 'r' },
   time: { label: 'Czas', cols: ['kg', 'Czas'], f2: 't' },
   dist: { label: 'Dystans', cols: ['kg', 'Metry'], f2: 'd' },
+  // v1.8: bieg — dystans + czas, tempo liczy aplikacja; bez kolumny kg. Pola wpisu: km → `d` (metry), czas → `t` (s).
+  run: { label: 'Bieg (dystans + czas)', cols: ['km', 'Czas'], f2: 't', in1: 'km', in2: 'rt', fs: ['d', 't'] },
 };
+const fieldsOf = (type) => TYPES[type].fs || ['w', TYPES[type].f2];
 
 let EXMAP = null;
 function exMap() {
@@ -126,7 +145,10 @@ const exById = (id) => exMap().get(id) || { id, name: 'Usunięte ćwiczenie', gr
 const itemType = (it) => exById(it.exId).type;
 const isUsed = (id) => S.workouts.some((w) => w.items.some((it) => it.exId === id)) || !!(S.active && S.active.items.some((it) => it.exId === id));
 
-function setValid(s, type) { const v = s[TYPES[type].f2]; return v != null && v > 0; }
+function setValid(s, type) {
+  if (type === 'run') return s.d > 0 || s.t > 0; // sam dystans (np. bieżnia) albo sam czas też się liczy
+  const v = s[TYPES[type].f2]; return v != null && v > 0;
+}
 
 function setShort(s, type) {
   const w = s.w ? fmt(s.w, 2) : '';
@@ -135,12 +157,14 @@ function setShort(s, type) {
     case 'bw': return s.w ? `${s.w > 0 ? '+' : ''}${w} × ${s.r}` : `${s.r} powt.`;
     case 'time': return fmtTime(s.t) + (s.w ? ` · ${w} kg` : '');
     case 'dist': return `${fmt(s.d, 0)} m` + (s.w ? ` · ${w} kg` : '');
+    case 'run': return [s.d > 0 ? fmtDist(s.d) : '', s.t > 0 ? fmtTime(s.t) : ''].filter(Boolean).join(' · ');
     default: return '';
   }
 }
 function setLong(s, type) {
   if (type === 'wr') return `${fmt(s.w || 0, 2)} kg × ${s.r}`;
   if (type === 'bw' && s.w) return `${s.w > 0 ? '+' : ''}${fmt(s.w, 2)} kg × ${s.r}`;
+  if (type === 'run') { const p = paceOf(s); return setShort(s, type) + (p ? ` · ${fmtPace(p)}` : ''); }
   return setShort(s, type);
 }
 
@@ -152,13 +176,24 @@ const REC = {
   bw: [['maxr', 'Najwięcej powt.', (s) => s.r, 'reps'], ['maxw', 'Max dociążenie', wPos, 'kg']],
   time: [['maxt', 'Najdłużej', (s) => s.t, 'time'], ['maxw', 'Max ciężar', wPos, 'kg']],
   dist: [['maxd', 'Najdalej', (s) => s.d, 'm'], ['maxw', 'Max ciężar', wPos, 'kg']],
+  // Bieg: 5. pole — 'lo' = mniej znaczy lepiej (czas, tempo), 'opt' = kafelek tylko, gdy jest wynik.
+  // Najlepsze 1/5/10 km — z biegów co najmniej tej długości, czas przeliczony z tempa całego biegu.
+  run: [['maxd', 'Najdalej', (s) => s.d || null, 'dist'], ['maxt', 'Najdłużej', (s) => s.t || null, 'time'],
+    ['pace', 'Najszybsze tempo', (s) => (s.d >= 400 ? paceOf(s) : null), 'pace', 'lo'],
+    ['b1k', 'Najlepszy 1 km', (s) => bestKm(s, 1000), 'time', 'lo opt'], ['b5k', 'Najlepsze 5 km', (s) => bestKm(s, 5000), 'time', 'lo opt'],
+    ['b10k', 'Najlepsze 10 km', (s) => bestKm(s, 10000), 'time', 'lo opt']],
 };
-const PRK = { wr: ['e1rm', 'maxw'], bw: ['maxr', 'maxw'], time: ['maxt'], dist: ['maxd'] };
+function bestKm(s, m) { return s.d >= m && s.t > 0 ? s.t * (m / s.d) : null; }
+const isLo = (def) => !!(def && def[4] && def[4].includes('lo'));
+const better = (def, v, old) => (isLo(def) ? v < old - 1e-9 : v > old + 1e-9);
+const PRK = { wr: ['e1rm', 'maxw'], bw: ['maxr', 'maxw'], time: ['maxt'], dist: ['maxd'], run: ['maxd', 'pace', 'b5k', 'b10k'] };
 const CHART = {
   wr: [['e1rm', 'Szac. 1RM', (s) => e1rm(s.w, s.r), 'max', 'kg'], ['maxw', 'Max ciężar', wPos, 'max', 'kg'], ['vol', 'Objętość', (s) => (s.w || 0) * s.r, 'sum', 'kg']],
   bw: [['maxr', 'Najwięcej powt.', (s) => s.r, 'max', 'reps'], ['reps', 'Suma powt.', (s) => s.r, 'sum', 'reps']],
   time: [['maxt', 'Najdłużej', (s) => s.t, 'max', 'time']],
   dist: [['maxd', 'Najdalej', (s) => s.d, 'max', 'm']],
+  run: [['pace', 'Tempo', (s) => (s.d >= 400 ? paceOf(s) : null), 'min', 'pace'], ['maxd', 'Najdalej', (s) => s.d || null, 'max', 'dist'],
+    ['km', 'Suma km', (s) => s.d || null, 'sum', 'dist']],
 };
 function fmtVal(v, unit, s, type) {
   if (v == null) return '—';
@@ -167,6 +202,8 @@ function fmtVal(v, unit, s, type) {
     case 'reps': return fmt(v, 0);
     case 'time': return fmtTime(v);
     case 'm': return `${fmt(v, 0)} m`;
+    case 'dist': return fmtDist(v);
+    case 'pace': return fmtPace(v);
     case 'set': return s ? setLong(s, type) : fmt(v, 0);
     default: return String(v);
   }
@@ -175,9 +212,9 @@ function fmtVal(v, unit, s, type) {
 function accRec(out, sets, type, t) {
   for (const s of sets) {
     if (s.warm || !setValid(s, type)) continue;
-    for (const [k, , fn] of REC[type]) {
-      const v = fn(s);
-      if (v != null && (!out[k] || v > out[k].v + 1e-9)) out[k] = { v, s, t };
+    for (const def of REC[type]) {
+      const k = def[0], v = def[2](s);
+      if (v != null && (!out[k] || better(def, v, out[k].v))) out[k] = { v, s, t };
     }
   }
   return out;
@@ -194,8 +231,8 @@ function records(exId, type, before = Infinity, excludeId = null) {
 function isSetPR(s, type, prior) {
   if (s.warm || !setValid(s, type)) return false;
   return PRK[type].some((k) => {
-    const v = REC[type].find((x) => x[0] === k)[2](s);
-    return prior[k] && v != null && v > prior[k].v + 1e-9;
+    const def = REC[type].find((x) => x[0] === k), v = def[2](s);
+    return prior[k] && v != null && better(def, v, prior[k].v);
   });
 }
 function computePRs(w) {
@@ -208,7 +245,7 @@ function computePRs(w) {
     if (!Object.keys(prior).length) continue; // pierwszy raz — to jeszcze nie rekord
     const cur = {};
     for (const it2 of w.items) if (it2.exId === it.exId) accRec(cur, it2.sets, type, w.start);
-    for (const k of PRK[type]) if (cur[k] && prior[k] && cur[k].v > prior[k].v + 1e-9) out.push({ exId: it.exId, k, v: cur[k].v, old: prior[k].v });
+    for (const k of PRK[type]) if (cur[k] && prior[k] && better(REC[type].find((x) => x[0] === k), cur[k].v, prior[k].v)) out.push({ exId: it.exId, k, v: cur[k].v, old: prior[k].v });
   }
   return out;
 }
@@ -246,6 +283,7 @@ function progressHint(it, w) {
   const sets = all.filter((s) => !s.warm && setValid(s, e.type));
   if (!sets.length) return '';
   const days = Math.round((startOfDay(w.start) - startOfDay(last.start)) / 864e5);
+  if (e.type === 'run') return runHint(sets, days);
   const top = Math.max(...sets.map((s) => s.w || 0));
   const kg = (v) => `${fmt(v, 2)} kg`;
   if (days > BREAK_DAYS) {
@@ -278,6 +316,21 @@ function progressHint(it, w) {
   }
   return '';
 }
+// Bieg (v1.8): jeden bieg → „ten sam dystans szybciej albo ok. 10% dalej”; kilka odcinków (interwały) → średnia odcinka.
+function runHint(sets, days) {
+  let last;
+  if (sets.length > 1) {
+    const n = sets.length, dd = sets.filter((s) => s.d > 0), tt = sets.filter((s) => s.t > 0);
+    const avgD = dd.length ? dd.reduce((a, s) => a + s.d, 0) / dd.length : 0;
+    const avgT = tt.length ? tt.reduce((a, s) => a + s.t, 0) / tt.length : 0;
+    last = `${n} × ${avgD ? fmtDist(Math.round(avgD / 10) * 10) : fmtTime(avgT)}${avgD && avgT ? `, średnio ${fmtTime(avgT)} (${fmtPace(avgT / (avgD / 1000))})` : ''}`;
+    if (days > BREAK_DAYS) return `Przerwa ${days} dni — ostatnio ${last}. Dziś zacznij spokojniej: mniej odcinków albo wolniej.`;
+    return `Ostatnio ${last} — dziś spróbuj tyle samo odcinków o 1–2 s szybciej albo jeden odcinek więcej.`;
+  }
+  last = setLong(sets[0], 'run');
+  if (days > BREAK_DAYS) return `Przerwa ${days} dni — ostatnio ${last}. Dziś zacznij spokojniej: krócej albo wolniej niż ostatnio.`;
+  return `Ostatnio ${last} — dziś ten sam dystans trochę szybciej albo ok. 10% dalej spokojnym tempem.`;
+}
 // Notatki przy seriach z ostatniego razu (np. „ból barku”) — żeby nie zapomnieć.
 function lastNotes(it, w) {
   const last = lastSession(it.exId, w);
@@ -309,7 +362,7 @@ function series(exId, def) {
         if (s.warm || !setValid(s, type)) continue;
         const v = fn(s);
         if (v == null) continue;
-        val = val == null ? v : agg === 'sum' ? val + v : Math.max(val, v);
+        val = val == null ? v : agg === 'sum' ? val + v : agg === 'min' ? Math.min(val, v) : Math.max(val, v);
       }
     }
     if (val != null) pts.push({ t: w.start, v: val });
@@ -323,16 +376,17 @@ function wTitle(w) {
   return g.slice(0, 3).join(', ') || 'Trening';
 }
 function wStats(w) {
-  let sets = 0, vol = 0;
+  let sets = 0, vol = 0, km = 0;
   for (const it of w.items) {
     const t = itemType(it);
     for (const s of it.sets) {
       if (s.warm || !setValid(s, t)) continue;
       sets++;
       if (t === 'wr') vol += (s.w || 0) * s.r;
+      if (t === 'run' && s.d > 0) km += s.d / 1000;
     }
   }
-  return { sets, vol };
+  return { sets, vol, km };
 }
 // Poniedziałek bieżącego tygodnia (offset: -1 = poprzedni tydzień).
 function weekStart(offset = 0) {
@@ -342,9 +396,9 @@ function weekStart(offset = 0) {
 function weekStats(offset = 0) {
   const a = weekStart(offset), b = weekStart(offset + 1);
   const ws = S.workouts.filter((w) => w.start >= a && w.start < b);
-  let sets = 0, vol = 0;
-  for (const w of ws) { const s = wStats(w); sets += s.sets; vol += s.vol; }
-  return { n: ws.length, sets, vol, ws };
+  let sets = 0, vol = 0, km = 0;
+  for (const w of ws) { const s = wStats(w); sets += s.sets; vol += s.vol; km += s.km; }
+  return { n: ws.length, sets, vol, km, ws };
 }
 // Objętość wg partii (v1.6): serie robocze i kg × powt., liczone dla głównej partii ćwiczenia, bez rozgrzewek.
 function groupVolume(ws) {
@@ -374,7 +428,7 @@ function backupDue() {
 }
 
 // Wykres liniowy (SVG, bez bibliotek). Oś X = czas, więc widać też przerwy w treningach.
-function chart(pts, unit, hiLabel = 'Najlepiej') {
+function chart(pts, unit, hiLabel = 'Najlepiej', lowBetter = false) {
   if (pts.length < 2) return '<p class="muted center small" style="padding:18px 0">Wykres pojawi się po 2 pomiarach.</p>';
   const W = 340, H = 170, L = 6, R = 6, T = 26, B = 22;
   const ys = pts.map((p) => p.v);
@@ -383,10 +437,11 @@ function chart(pts, unit, hiLabel = 'Najlepiej') {
   const pd = (hi - lo) * 0.12; lo -= pd; hi += pd;
   const t0 = pts[0].t, t1 = pts[pts.length - 1].t, span = t1 - t0 || 1;
   const X = (t) => (L + ((t - t0) / span) * (W - L - R)).toFixed(1);
-  const Y = (v) => (T + (1 - (v - lo) / (hi - lo)) * (H - T - B)).toFixed(1);
+  // Tempo: mniej = lepiej, więc oś odwrócona — linia w górę zawsze oznacza postęp.
+  const Y = (v) => (T + (lowBetter ? (v - lo) / (hi - lo) : 1 - (v - lo) / (hi - lo)) * (H - T - B)).toFixed(1);
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t)},${Y(p.v)}`).join('');
   const area = `${line}L${X(t1)},${H - B}L${X(t0)},${H - B}Z`;
-  const max = pts.reduce((a, b) => (b.v > a.v ? b : a));
+  const max = pts.reduce((a, b) => (lowBetter ? b.v < a.v : b.v > a.v) ? b : a);
   const last = pts[pts.length - 1];
   const dots = pts.length <= 40 ? pts.map((p) => `<circle cx="${X(p.t)}" cy="${Y(p.v)}" r="3" fill="#0A84FF"/>`).join('') : '';
   const gid = 'g' + uid();
@@ -442,13 +497,17 @@ function render(scrollTop = false) {
 function fixDock() {
   const dock = $('#dock'), probe = $('#sa-probe');
   if (!dock) return;
-  let h = '';
+  let h = '', mh = '';
   if (standalone && isIOS) {
     const portrait = window.innerHeight >= window.innerWidth;
     const sh = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+    // v1.7.2: każda strona co najmniej o 1 px wyższa niż ekran. Nagranie Grega: na krótkich stronach (Historia, Trening
+    // bez treningu) iPhone rysował tylko do wysokości widoku bez paska stanu — dół paska kart (podpisy) był ucięty.
+    mh = (sh + 1) + 'px';
     const gap = sh - window.innerHeight, safeTop = probe ? probe.offsetHeight : 0;
     if (gap > 8 && gap < 120 && safeTop > 0) h = sh + 'px';
   }
+  if (document.body.style.minHeight !== mh) document.body.style.minHeight = mh;
   if (dock.style.height !== h) dock.style.height = h;
 }
 window.addEventListener('resize', fixDock);
@@ -549,7 +608,7 @@ const VIEWS = {
     b += `<div class="kv">
       <div class="tile"><div class="k">Czas</div><div class="v">${dur(w.end - w.start)}</div></div>
       <div class="tile"><div class="k">Serie robocze</div><div class="v">${st.sets}</div></div>
-      <div class="tile"><div class="k">${st.vol ? 'Objętość' : 'Ćwiczenia'}</div><div class="v">${st.vol ? fmt(st.vol, 0) + ' kg' : w.items.length}</div></div>
+      <div class="tile"><div class="k">${st.vol ? 'Objętość' : st.km ? 'Bieganie' : 'Ćwiczenia'}</div><div class="v">${st.vol ? fmt(st.vol, 0) + ' kg' : st.km ? fmt(st.km, 2) + ' km' : w.items.length}</div></div>
       <div class="tile"><div class="k">Rekordy</div><div class="v">${prs ? '🏆 ' + prs : '—'}</div></div></div>`;
     if (w.note) b += `<div class="card">${esc(w.note)}</div>`;
     b += `<div class="list">${w.items.map((it, i) => exBlock(w, it, i)).join('')}</div>`;
@@ -572,10 +631,10 @@ const VIEWS = {
     if (!hist.length) {
       b += '<div class="empty"><h3>Jeszcze bez wyników</h3><p>Dodaj to ćwiczenie do treningu — rekordy i wykres pojawią się tutaj.</p></div>';
     } else {
-      b += `<div class="section-h">Rekordy</div><div class="kv">${REC[type].map(([k, label, , unit]) => `<div class="tile"><div class="k">${label}</div><div class="v">${rec[k] ? esc(fmtVal(rec[k].v, unit, rec[k].s, type)) : '—'}</div><div class="d">${rec[k] ? esc(DF.dayY.format(rec[k].t)) : '&nbsp;'}</div></div>`).join('')}</div>`;
+      b += `<div class="section-h">Rekordy</div><div class="kv">${REC[type].filter((d) => !(d[4] && d[4].includes('opt')) || rec[d[0]]).map(([k, label, , unit]) => `<div class="tile"><div class="k">${label}</div><div class="v">${rec[k] ? esc(fmtVal(rec[k].v, unit, rec[k].s, type)) : '—'}</div><div class="d">${rec[k] ? esc(DF.dayY.format(rec[k].t)) : '&nbsp;'}</div></div>`).join('')}</div>`;
       const defs = CHART[type], m = defs.find((d) => d[0] === ui.metric[e.id]) || defs[0];
       const seg = defs.length > 1 ? `<div class="seg" role="tablist">${defs.map((d) => `<button class="${d === m ? 'on' : ''}" role="tab" aria-selected="${d === m}" data-a="metric" data-id="${e.id}" data-k="${d[0]}">${d[1]}</button>`).join('')}</div>` : '';
-      b += `<div class="section-h">Postęp</div><div class="card">${seg}${chart(series(e.id, m), m[4])}</div>`;
+      b += `<div class="section-h">Postęp</div><div class="card">${seg}${chart(series(e.id, m), m[4], 'Najlepiej', m[3] === 'min')}</div>`;
       b += `<div class="section-h">Historia</div><div class="list">${hist.slice(0, 30).map(({ w, sets }) => `<button class="list-row" data-a="openW" data-id="${w.id}"><div class="grow"><div class="t">${esc(DF.day.format(w.start))}</div><div class="sets-ro">${setsText(sets, type)}</div></div>${CHEV}</button>`).join('')}</div>`;
     }
     if (e.custom) b += `<button class="btn btn-gray" data-a="editEx" data-id="${e.id}">Edytuj ćwiczenie</button><button class="btn btn-danger" data-a="delEx" data-id="${e.id}">Usuń ćwiczenie</button>`;
@@ -627,7 +686,8 @@ function workoutHome() {
     const wk = weekStats(), pw = weekStats(-1);
     const prevTxt = pw.n ? `Poprzedni tydzień: ${pw.vol ? fmt(pw.vol, 0) + ' kg · ' : ''}${pw.sets} ${plural(pw.sets, 'seria', 'serie', 'serii')}` : 'Poprzedni tydzień: bez treningu';
     b += `<div class="section-h">Ten tydzień</div><div class="kv"><div class="tile"><div class="k">Treningi</div><div class="v">${wk.n}</div></div><div class="tile"><div class="k">Serie robocze</div><div class="v">${wk.sets}</div></div>
-      <div class="tile wide"><div class="k">Objętość (kg × powtórzenia)</div><div class="v">${fmt(wk.vol, 0)} kg</div><div class="d">${esc(prevTxt)}</div></div></div>`;
+      <div class="tile wide"><div class="k">Objętość (kg × powtórzenia)</div><div class="v">${fmt(wk.vol, 0)} kg</div><div class="d">${esc(prevTxt)}</div></div>${wk.km || pw.km ? `
+      <div class="tile wide"><div class="k">Bieganie</div><div class="v">${fmt(wk.km, 1)} km</div><div class="d">Poprzedni tydzień: ${pw.km ? fmt(pw.km, 1) + ' km' : 'bez biegania'}</div></div>` : ''}</div>`;
     const gv = groupVolume(wk.ws);
     if (gv.length) b += `<div class="section-h">Partie w tym tygodniu</div>${groupVolList(gv)}<p class="section-f">Serie robocze bez rozgrzewek, liczone dla głównej partii ćwiczenia.</p>`;
     b += `<div class="section-h">Powtórz trening</div><div class="list">${S.workouts.slice(0, 5).map((w) => `<div class="list-row"><button class="grow" style="text-align:left;min-width:0" data-a="openW" data-id="${w.id}"><div class="t">${esc(wTitle(w))}</div><div class="s">${esc(DF.day.format(w.start))} · ${w.items.length} ${plural(w.items.length, 'ćwiczenie', 'ćwiczenia', 'ćwiczeń')}</div></button><button class="row-btn" data-a="repeat" data-id="${w.id}">Powtórz</button></div>`).join('')}</div>`;
@@ -661,7 +721,7 @@ function f2In(s, type) {
 
 const CLOCK = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="9" r="5.6"/><path d="M8 6.2V9l1.8 1.2M6.4 1.6h3.2"/></svg>';
 function itemCard(w, it, i, mode = 'active') {
-  const e = exById(it.exId), T = TYPES[e.type];
+  const e = exById(it.exId), T = TYPES[e.type], run = e.type === 'run';
   const prev = prevSets(it.exId, w);
   const prior = records(it.exId, e.type, w.start, w.id);
   const firstSup = it.sup && !(w.items[i - 1] && w.items[i - 1].sup === it.sup);
@@ -674,11 +734,12 @@ function itemCard(w, it, i, mode = 'active') {
     const d = `data-i="${i}" data-j="${j}"`;
     return `<div class="${cls}" ${d}>
       <button class="setno" data-a="setMenu" ${d} aria-label="Seria ${lab}${s.warm ? ', rozgrzewkowa' : ''} — opcje">${lab}</button>
-      <span class="prev">${p ? esc(setShort(p, e.type)) : '—'}</span>
-      <input class="sin" data-f="w" ${d} inputmode="decimal" autocomplete="off" value="${fmtIn(s.w)}" placeholder="${ph && ph.w != null ? esc(fmtIn(ph.w)) : ''}" aria-label="${T.cols[0]}, seria ${lab}">
-      <input class="sin" data-f="${T.f2}" ${d} inputmode="${T.f2 === 'r' ? 'numeric' : 'decimal'}" autocomplete="off" value="${esc(f2In(s, e.type))}" placeholder="${ph ? esc(f2In(ph, e.type)) : ''}" aria-label="${T.cols[1]}, seria ${lab}">
+      <span class="prev">${!p ? '—' : run ? [p.d > 0 ? fmtDist(p.d) : '', p.t > 0 ? fmtTime(p.t) : ''].filter(Boolean).map(esc).join('<br>') : esc(setShort(p, e.type))}</span>
+      ${run ? `<input class="sin" data-f="km" ${d} inputmode="decimal" autocomplete="off" value="${kmIn(s.d)}" placeholder="${ph && ph.d != null ? esc(kmIn(ph.d)) : ''}" aria-label="Dystans w km, seria ${lab}">`
+    : `<input class="sin" data-f="w" ${d} inputmode="decimal" autocomplete="off" value="${fmtIn(s.w)}" placeholder="${ph && ph.w != null ? esc(fmtIn(ph.w)) : ''}" aria-label="${T.cols[0]}, seria ${lab}">`}
+      <input class="sin" data-f="${T.in2 || T.f2}" ${d} inputmode="${T.f2 === 'r' ? 'numeric' : 'decimal'}" autocomplete="off" value="${esc(f2In(s, e.type))}" placeholder="${ph ? esc(f2In(ph, e.type)) : ''}" aria-label="${run ? 'Czas biegu (minuty albo min:s)' : T.cols[1]}, seria ${lab}">
       <button class="check" data-a="check" ${d} aria-label="Seria ${lab} zrobiona" aria-pressed="${!!s.done}">✓</button>
-    </div>${s.n != null ? `<input class="set-note" data-f="snote" ${d} value="${esc(s.n)}" placeholder="Notatka do serii ${lab}, np. z pasem" autocomplete="off" aria-label="Notatka do serii ${lab}">` : ''}`;
+    </div>${run ? `<div class="pace-line" ${d}>${paceText(s)}</div>` : ''}${s.n != null ? `<input class="set-note" data-f="snote" ${d} value="${esc(s.n)}" placeholder="Notatka do serii ${lab}, np. z pasem" autocomplete="off" aria-label="Notatka do serii ${lab}">` : ''}`;
   }).join('');
   const active = mode === 'active';
   const rs = restSec(it.exId);
@@ -694,15 +755,17 @@ function itemCard(w, it, i, mode = 'active') {
     <header><button class="ex-name" data-a="openEx" data-id="${e.id}">${esc(e.name)}</button>${restBtn}<button class="icon-btn" data-a="itemMenu" data-i="${i}" aria-label="Opcje ćwiczenia">⋯</button></header>
     ${hints}
     ${it.note != null ? `<input class="ex-note" data-f="inote" data-i="${i}" value="${esc(it.note)}" placeholder="Notatka do ćwiczenia" autocomplete="off">` : ''}
-    <div class="sets"><div class="srow head"><span>Seria</span><span>Poprzednio</span><span>${T.cols[0]}</span><span>${T.cols[1]}</span><span>✓</span></div>${rows}</div>
-    <button class="add-set" data-a="addSet" data-i="${i}">＋ Dodaj serię</button>
+    <div class="sets${run ? ' run' : ''}"><div class="srow head"><span>Seria</span><span>Poprzednio</span><span>${T.cols[0]}</span><span>${T.cols[1]}</span><span>✓</span></div>${rows}</div>
+    <button class="add-set" data-a="addSet" data-i="${i}">＋ Dodaj ${e.id === 'run-intervals' ? 'odcinek' : 'serię'}</button>
   </section>`;
 }
 
+const paceText = (s) => { const p = paceOf(s); return p ? `Tempo ${fmtPace(p)}` : ''; };
 function setsText(sets, type) {
   let n = 0;
   const note = (s) => (s.n ? ` <span class="sn">(${esc(s.n)})</span>` : '');
-  return sets.map((s) => (s.warm ? `<span class="w">R</span> ${esc(setShort(s, type))}` : `${++n}. ${esc(setShort(s, type))}`) + note(s)).join(' · ');
+  const txt = (s) => esc(type === 'run' ? setLong(s, type) : setShort(s, type));
+  return sets.map((s) => (s.warm ? `<span class="w">R</span> ${txt(s)}` : `${++n}. ${txt(s)}`) + note(s)).join(' · ');
 }
 function exBlock(w, it, i) {
   const e = exById(it.exId);
@@ -800,7 +863,7 @@ const SHEETS = {
     <div class="summary-big" aria-hidden="true">${prs.length ? '🏆' : '💪'}</div>
     <h2 class="center" style="font-size:22px;margin-bottom:4px">Trening zapisany</h2>
     <p class="center muted" style="margin-bottom:14px">${esc(wTitle(w))} · ${dur(w.end - w.start)}</p>
-    <div class="kv"><div class="tile"><div class="k">Serie robocze</div><div class="v">${st.sets}</div></div><div class="tile"><div class="k">${st.vol ? 'Objętość' : 'Ćwiczenia'}</div><div class="v">${st.vol ? fmt(st.vol, 0) + ' kg' : w.items.length}</div></div></div>
+    <div class="kv"><div class="tile"><div class="k">Serie robocze</div><div class="v">${st.sets}</div></div><div class="tile"><div class="k">${st.vol ? 'Objętość' : st.km ? 'Bieganie' : 'Ćwiczenia'}</div><div class="v">${st.vol ? fmt(st.vol, 0) + ' kg' : st.km ? fmt(st.km, 2) + ' km' : w.items.length}</div></div></div>
     ${prs.length ? `<div class="section-h" style="margin-left:4px">Nowe rekordy</div><div class="list">${prs.map((p) => `<div class="list-row"><div class="grow"><div class="t">${esc(p.name)}</div><div class="s">${esc(p.what)}: ${esc(p.v)} (było ${esc(p.old)})</div></div></div>`).join('')}</div>` : ''}
     <button class="btn btn-primary" data-a="closeSheet">Gotowe</button></div>`;
   },
@@ -809,7 +872,8 @@ const SHEETS = {
 // ---------- Trening: operacje ----------
 function newItem(exId, w) {
   const prev = prevSets(exId, w);
-  const sets = prev.length ? prev.map((s) => ({ w: null, warm: !!s.warm })) : [{ w: null }, { w: null }, { w: null }];
+  const n0 = exById(exId).type === 'run' ? 1 : 3; // bieg zwykle jeden; interwały — dodaj odcinki
+  const sets = prev.length ? prev.map((s) => ({ w: null, warm: !!s.warm })) : Array.from({ length: n0 }, () => ({ w: null }));
   return { exId, note: null, sets };
 }
 // Czyści trening przed zapisem: bez pustych serii i pustych ćwiczeń. Zwraca liczbę pominiętych serii.
@@ -909,7 +973,9 @@ async function restoreFile(f) {
 // Ograniczenia aplikacji webowej na iPhonie: dźwięk tylko przy otwartej aplikacji i bez trybu cichego, bez wibracji.
 const REST_DEFAULT = 90;
 const REST_OPTS = [45, 60, 90, 120, 150, 180, 240, 300];
-const restSec = (exId) => (S.rest && exId in S.rest ? S.rest[exId] : REST_DEFAULT);
+// Bieg i bieżnia: domyślnie bez timera (po biegu nie ma „następnej serii”); interwały — przerwa między odcinkami.
+const restDefault = (exId) => (exById(exId).type === 'run' && exId !== 'run-intervals' ? 0 : REST_DEFAULT);
+const restSec = (exId) => (S.rest && exId in S.rest ? S.rest[exId] : restDefault(exId));
 function restLabel(s) {
   if (!s) return 'bez timera';
   if (s < 60) return `${s} s`;
@@ -1071,10 +1137,10 @@ const ACTIONS = {
     if (c) c.scrollIntoView({ block: 'start' });
   },
   check(d) {
-    const w = curW(), it = w.items[+d.i], s = it.sets[+d.j], type = itemType(it), f2 = TYPES[type].f2;
+    const w = curW(), it = w.items[+d.i], s = it.sets[+d.j], type = itemType(it);
     if (!s.done && !setValid(s, type)) {
       const src = prevMatch(prevSets(it.exId, w), it.sets, +d.j) || (+d.j > 0 ? it.sets[+d.j - 1] : null);
-      if (src && setValid(src, type)) { if (s.w == null) s.w = src.w ?? null; s[f2] = src[f2]; }
+      if (src && setValid(src, type)) { for (const f of fieldsOf(type)) if (s[f] == null || (f !== 'w' && !(s[f] > 0))) s[f] = src[f] ?? null; }
       else { toast('Najpierw wpisz wynik serii'); return; }
     }
     s.done = !s.done;
@@ -1256,19 +1322,23 @@ document.addEventListener('input', (ev) => {
   if (!s) return;
   if (f === 'snote') { s.n = el.value; persist(); return; }
   if (f === 't') s.t = parseTime(el.value);
+  else if (f === 'rt') s.t = parseRunTime(el.value);
+  else if (f === 'km') s.d = parseKm(el.value);
   else s[f] = num(el.value);
   if (f === 'r' && s.r != null) s.r = Math.round(s.r);
   persist();
   const type = itemType(it), row = el.closest('.srow');
   if (row) row.classList.toggle('is-pr', isSetPR(s, type, records(it.exId, type, w.start, w.id)));
+  if (row && type === 'run' && row.nextElementSibling && row.nextElementSibling.classList.contains('pace-line')) row.nextElementSibling.textContent = paceText(s);
 });
 
 document.addEventListener('change', (ev) => {
   const el = ev.target;
   if (el.id === 'file-input') { const f = el.files[0]; el.value = ''; if (f) restoreFile(f); return; }
-  if (el.dataset && el.dataset.f === 't') {
+  const f = el.dataset && el.dataset.f;
+  if (f === 't' || f === 'rt' || f === 'km') {
     const w = curW(), it = w && w.items[+el.dataset.i], s = it && it.sets[+el.dataset.j];
-    if (s) el.value = fmtTime(s.t);
+    if (s) el.value = f === 'km' ? kmIn(s.d) : fmtTime(s.t);
   }
 });
 
@@ -1284,7 +1354,7 @@ function tick() {
   if (S.active) {
     const x = wStats(S.active);
     if (x.sets) t += ` · ${x.sets} ${plural(x.sets, 'seria', 'serie', 'serii')}`;
-    if (x.vol) t += ` · ${fmt(x.vol, 0)} kg`;
+    if (x.vol) t += ` · objętość ${fmt(x.vol, 0)} kg`; // v1.7.2: „20 kg” przy 10 kg × 2 myliło — to suma kg × powt.
   }
   if (el.textContent !== t) el.textContent = t;
 }

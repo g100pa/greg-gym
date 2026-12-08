@@ -1,6 +1,7 @@
 // GREG Gym — wbudowana lista ćwiczeń.
 // Rodzaje (type): wr = ciężar × powtórzenia, bw = masa ciała (+ dociążenie / − asysta),
-// time = czas, dist = dystans. Identyfikatorów (id) nie zmieniaj — wiążą historię treningów.
+// time = czas, dist = dystans, run = bieg (dystans + czas, tempo liczone; v1.8).
+// Identyfikatorów (id) nie zmieniaj — wiążą historię treningów.
 'use strict';
 
 // 15 partii z sylwetki 3D (kolejność jak w body3d.js) + grupy bez miejsca na sylwetce.
@@ -88,7 +89,9 @@ window.GG_EXERCISES = [
   ['sled-push', 'Pchanie sanek', 'Całe ciało', 'dist'],
   // Kardio
   ['rowing-erg', 'Wioślarz (ergometr)', 'Kardio', 'dist'],
-  ['treadmill', 'Bieżnia', 'Kardio', 'dist'],
+  ['outdoor-run', 'Bieg', 'Kardio', 'run'],
+  ['treadmill', 'Bieżnia', 'Kardio', 'run'],
+  ['run-intervals', 'Interwały biegowe', 'Kardio', 'run'],
   ['stationary-bike', 'Rower stacjonarny', 'Kardio', 'time'],
   ['jump-rope', 'Skakanka', 'Kardio', 'time'],
 ].map(([id, name, group, type]) => ({ id, name, group, type }));
@@ -129,7 +132,9 @@ window.GG_ALIASES = {
   'cable-crunch': ['allahy'],
   'farmers-walk': ['farmer', 'spacer farmera'],
   'rowing-erg': ['wioślarz', 'ergometr'],
-  'treadmill': ['bieżnia', 'bieg'],
+  'outdoor-run': ['bieganie', 'biegałem', 'przebiegłem', 'pobiegałem', 'bieg na zewnątrz', 'jogging', 'przebieżka'],
+  'treadmill': ['bieżnia', 'bieg na bieżni'],
+  'run-intervals': ['interwały', 'odcinki', 'sprinty'],
   'stationary-bike': ['rower'],
   'jump-rope': ['skakanka'],
   'wrist-curl': ['nadgarstki', 'przedramiona'],
@@ -178,7 +183,10 @@ window.GG_SECONDARY = {
   'burpees': { 'Przód uda': 0.4, Klatka: 0.3, Brzuch: 0.3 },
   'sled-push': { 'Przód uda': 0.8, 'Pośladki': 0.5, 'Łydki': 0.4 },
   'rowing-erg': { Najszersze: 0.4, 'Przód uda': 0.4, 'Kaptury i środek pleców': 0.3 },
-  'treadmill': { 'Łydki': 0.3, 'Przód uda': 0.2 },
+  // Bieg (v1.8): obciążenie liczy body.js z kilometrów — tu tylko podział na partie nóg.
+  'outdoor-run': { 'Łydki': 1, 'Przód uda': 0.8, 'Tył uda': 0.6, 'Pośladki': 0.6 },
+  'treadmill': { 'Łydki': 0.9, 'Przód uda': 0.7, 'Tył uda': 0.5, 'Pośladki': 0.5 },
+  'run-intervals': { 'Łydki': 1, 'Przód uda': 0.9, 'Tył uda': 0.9, 'Pośladki': 0.8 },
   'stationary-bike': { 'Przód uda': 0.3 },
   'jump-rope': { 'Łydki': 0.3 },
 };

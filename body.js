@@ -25,11 +25,26 @@ function setIntensity(s, e, best) {
   const rel = v && best ? v / best : 0.6;
   return rel >= 0.9 ? 1.25 : rel >= 0.8 ? 1.1 : rel >= 0.65 ? 1 : rel >= 0.5 ? 0.7 : 0.45;
 }
+// Bieg (v1.8, wybór Grega: „lekko”): obciążenie z kilometrów, nie z serii — 4 km ≈ 1 ciężka seria łydek;
+// interwały ×1,5 (szybciej = mocniej). Limit 2,9 na trening: sam bieg daje najwyżej pomarańczowy (od ok. 8 km), nie czerwony.
+// Sam czas bez dystansu → ok. 6 min/km.
+const RUN_SEC = { 'Łydki': 1, 'Przód uda': 0.8, 'Tył uda': 0.6, 'Pośladki': 0.6 };
+const RUN_F = { 'run-intervals': 1.5 };
+function runLoad(it, e) {
+  let km = 0;
+  for (const s of it.sets) if (!s.warm && setValid(s, 'run')) km += s.d > 0 ? s.d / 1000 : s.t / 360;
+  return Math.min(2.9, (km / 4) * (RUN_F[e.id] || 1));
+}
 // Obciążenie partii w jednym treningu: { Klatka: 6.2, Triceps: 3.1, … } (jednostka ≈ ciężka seria robocza).
 function workoutLoads(w, cache) {
   const L = {};
   for (const it of w.items) {
     const e = exById(it.exId), joint = e.sec ? 1 : 0.8;
+    if (e.type === 'run') {
+      const load = runLoad(it, e);
+      if (load) for (const [g, f] of Object.entries(e.sec || RUN_SEC)) if (RECOVERY_H[g]) L[g] = (L[g] || 0) + load * f;
+      continue;
+    }
     let best = null;
     if (e.type === 'wr') {
       if (!(e.id in cache)) cache[e.id] = (records(e.id, 'wr').e1rm || {}).v || null;
@@ -184,6 +199,7 @@ function bestText(e) {
   if (e.type === 'bw' && rec.maxr) return `Najwięcej ${fmt(rec.maxr.v, 0)} powt.${rec.maxw ? ` · max +${fmt(rec.maxw.v, 1)} kg` : ''}`;
   if (e.type === 'time' && rec.maxt) return `Najdłużej ${fmtTime(rec.maxt.v)}`;
   if (e.type === 'dist' && rec.maxd) return `Najdalej ${fmt(rec.maxd.v, 0)} m`;
+  if (e.type === 'run' && rec.maxd) return `Najdalej ${fmtDist(rec.maxd.v)}${rec.pace ? ` · tempo ${fmtPace(rec.pace.v)}` : ''}`;
   return '';
 }
 
