@@ -2,7 +2,7 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '1.7.0';
+const VERSION = '1.7.1';
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
