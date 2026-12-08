@@ -21,6 +21,7 @@
   <header id="nav" class="nav"></header>
   <main id="main" class="main"></main>
 
+  <div id="dock" class="dock">
   <nav id="tabbar" class="tabbar" aria-label="Główne sekcje">
     <button data-a="tab" data-tab="body" aria-label="Ciało">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.2"/><path d="M6 8.5h12M12 8.5v6.5M12 15l-3 6.5M12 15l3 6.5M8 8.5l-1.5 5.5M16 8.5l1.5 5.5"/></svg>
@@ -47,6 +48,8 @@
   <div id="rest" class="rest hidden" role="timer"></div>
   <div id="sheet-root"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+  <div id="sa-probe" class="sa-probe" aria-hidden="true"></div>
   <input type="file" id="file-input" accept=".json,application/json" hidden>
 
   <script src="exercises.js"></script>

@@ -170,12 +170,10 @@ VIEWS.body = () => {
   b += use3d ? body3dCard(rs) : `<div class="card">${bodyMap(rs)}</div>`;
   const extra = ['Całe ciało', 'Kardio', 'Inne'].filter((g) => [...exMap().values()].some((e) => e.group === g));
   b += `<div class="chips">${extra.map((g) => `<button class="chip" data-a="group" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>`;
-  // Przycisk mikrofonu w treści (od v1.6 aplikacja nie ma pływającego przycisku — nic nie zasłania treści).
-  const mic = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>';
-  b += '<div class="body-actions">' + (S.active ? '' : '<button class="btn btn-primary" data-a="startFromBody">Rozpocznij trening</button>')
-    + `<button class="btn btn-tinted mic-btn${S.active ? ' wide' : ''}" data-a="voice" aria-label="Powiedz, co zrobiłeś (dyktowanie)">${mic}${S.active ? '<span>Powiedz, co zrobiłeś</span>' : ''}</button></div>`;
+  // v1.7: bez przycisku mikrofonu — dyktuje się w polu na górze ekranu treningu.
+  b += S.active ? '<button class="btn btn-tinted" data-a="tab" data-tab="workout">Wróć do treningu</button>' : '<button class="btn btn-primary" data-a="startFromBody">Rozpocznij trening</button>';
   b += neglectedList();
-  b += '<p class="section-f">' + (use3d ? 'Przeciągnij palcem, żeby obrócić sylwetkę, a dwoma palcami ją przybliżysz (dwa stuknięcia — powrót). Dotknij mięśnia — pod sylwetką pojawi się nazwa partii i jej stan; dotknij jej, żeby zobaczyć ćwiczenia i rekordy.' : 'Dotknij partii mięśni, żeby zobaczyć jej ćwiczenia i rekordy.') + ' Mikrofon — powiedz np. „wyciskanie na ławce płaskiej 70 kg 8 razy”, a GREG Gym sam zapisze serię.</p>';
+  b += '<p class="section-f">' + (use3d ? 'Przeciągnij palcem, żeby obrócić sylwetkę, a dwoma palcami ją przybliżysz (dwa stuknięcia — powrót). Dotknij mięśnia — pod sylwetką pojawi się nazwa partii i jej stan; dotknij jej, żeby zobaczyć ćwiczenia i rekordy.' : 'Dotknij partii mięśni, żeby zobaczyć jej ćwiczenia i rekordy.') + ' W trakcie treningu możesz też powiedzieć, co zrobiłeś — pole na górze ekranu treningu (🎤 na klawiaturze).</p>';
   return { title: 'Ciało', large: true, body: b, after: use3d ? () => Body3D.mount($('#b3-slot'), rs) : null };
 };
 

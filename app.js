@@ -2,7 +2,7 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -71,8 +71,6 @@ function dur(ms) {
 }
 
 // v1.6: mikrofon w treści i w pasku nawigacji zamiast pływającego przycisku (nie zasłania ✓ ani timera przerwy).
-const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>';
-const micBtn = (wide) => `<button class="btn btn-tinted mic-btn${wide ? ' wide' : ''}" data-a="voice" aria-label="Powiedz, co zrobiłeś (dyktowanie)">${MIC}${wide ? '<span>Powiedz, co zrobiłeś</span>' : ''}</button>`;
 const CHEV = '<svg class="chev" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5"/></svg>';
 
 // ---------- Dane ----------
@@ -433,10 +431,29 @@ function render(scrollTop = false) {
   });
   document.title = out.title && out.title !== 'GREG Gym' ? `${out.title} · GREG Gym` : 'GREG Gym';
   autosize();
+  fixDock();
   if (scrollTop) window.scrollTo(0, 0);
   onScroll();
   tick();
 }
+// Obejście błędu iOS (aplikacja z ikony, v1.7): na krótkich stronach wysokość okna bywa mniejsza od ekranu o pasek stanu
+// i pasek kart „wisi” za wysoko. Wtedy dok dostaje pełną wysokość ekranu — tylko gdy treść sięga pod pasek stanu
+// (odstęp na górze > 0), bo w innym wariancie tego błędu brakujący pas jest u góry i dół jest w porządku.
+function fixDock() {
+  const dock = $('#dock'), probe = $('#sa-probe');
+  if (!dock) return;
+  let h = '';
+  if (standalone && isIOS) {
+    const portrait = window.innerHeight >= window.innerWidth;
+    const sh = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+    const gap = sh - window.innerHeight, safeTop = probe ? probe.offsetHeight : 0;
+    if (gap > 8 && gap < 120 && safeTop > 0) h = sh + 'px';
+  }
+  if (dock.style.height !== h) dock.style.height = h;
+}
+window.addEventListener('resize', fixDock);
+window.addEventListener('orientationchange', () => setTimeout(fixDock, 300));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', fixDock);
 function onScroll() { $('#nav').classList.toggle('scrolled', window.scrollY > 30); }
 function autosize(el) {
   (el ? [el] : document.querySelectorAll('textarea.note')).forEach((t) => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; });
@@ -603,7 +620,7 @@ const VIEWS = {
 
 function workoutHome() {
   let b = installHint() + backupBanner();
-  b += `<div class="body-actions"><button class="btn btn-primary" data-a="start">Rozpocznij pusty trening</button>${micBtn(false)}</div>`;
+  b += '<button class="btn btn-primary" data-a="start">Rozpocznij pusty trening</button>';
   if (!S.workouts.length) {
     b += '<div class="empty"><h3>Twój dziennik siłowy</h3><p>Rozpocznij trening, dodaj ćwiczenia i zapisuj serie. GREG Gym zapamięta wyniki, wyłapie rekordy i narysuje postęp.</p></div>';
   } else {
@@ -621,15 +638,15 @@ function workoutHome() {
 
 function editorView(w, mode) {
   let b = mode === 'active'
-    ? `<div class="timer" id="elapsed" data-start="${w.start}"></div>`
+    ? `<div class="timer" id="elapsed" data-start="${w.start}"></div>${typeof voiceFieldHtml === 'function' ? voiceFieldHtml() : ''}` // v1.7: pole dyktowania nad listą ćwiczeń
     : `<p class="subtitle" style="margin-top:6px">${esc(DF.full.format(w.start))}</p>`;
   b += `<div class="card"><textarea class="note" data-f="wnote" rows="1" placeholder="Notatka do treningu (opcjonalnie)">${esc(w.note || '')}</textarea></div>`;
   if (!w.items.length) b += '<div class="empty"><h3>Pusty trening</h3><p>Dodaj pierwsze ćwiczenie. Przy każdej serii zobaczysz wynik z poprzedniego razu.</p></div>';
   w.items.forEach((it, i) => { b += itemCard(w, it, i, mode); });
   if (mode === 'active') {
-    b += `<div class="body-actions"><button class="btn btn-tinted" data-a="addEx">＋ Dodaj ćwiczenie</button>${micBtn(false)}</div>`;
+    b += '<button class="btn btn-tinted" data-a="addEx">＋ Dodaj ćwiczenie</button>';
     b += '<button class="btn btn-primary" data-a="finish">Zakończ trening</button><button class="btn btn-danger" data-a="cancelW">Anuluj trening</button>';
-    return { title: 'Trening', large: true, body: b, left: `<button class="nav-btn mic-nav" data-a="voice" aria-label="Powiedz, co zrobiłeś (dyktowanie)">${MIC}</button>`, right: '<button class="nav-btn bold" data-a="finish">Zakończ</button>' };
+    return { title: 'Trening', large: true, body: b, right: '<button class="nav-btn bold" data-a="finish">Zakończ</button>' };
   }
   b += '<button class="btn btn-tinted" data-a="addEx">＋ Dodaj ćwiczenie</button>';
   b += '<button class="btn btn-primary" data-a="saveEdit">Zapisz zmiany</button>';
@@ -718,7 +735,13 @@ function exList() {
 
 // ---------- Arkusze (okna od dołu) ----------
 function openSheet(s) { sheet = s; renderSheet(); }
-function closeSheet() { sheet = null; renderSheet(); }
+function closeSheet() {
+  // v1.7: najpierw zdejmij klawiaturę/dyktowanie z pola w arkuszu, potem usuń arkusz i wyrównaj widok (iPhone potrafi zostawić przesunięty ekran).
+  const a = document.activeElement;
+  if (a && a.blur && $('#sheet-root').contains(a)) a.blur();
+  sheet = null; renderSheet();
+  if (window.visualViewport && visualViewport.offsetTop > 0) setTimeout(() => window.scrollTo(window.scrollX, window.scrollY), 60);
+}
 function renderSheet() {
   const root = $('#sheet-root');
   if (!sheet) { root.innerHTML = ''; document.body.style.overflow = ''; return; }
@@ -908,6 +931,7 @@ function audioUnlock() {
 }
 function beep() {
   try {
+    if (!actx) audioUnlock();
     if (actx) {
       if (actx.state === 'suspended') actx.resume();
       const t0 = actx.currentTime + 0.05;
@@ -933,12 +957,12 @@ async function wake(on) {
     } else if (!on && wakeLock) { const l = wakeLock; wakeLock = null; await l.release(); }
   } catch (e) { wakeLock = null; }
 }
-function startRest(it, s) {
+function startRest(it, s, gesture = true) {
   if (!S.active) return;
   let sec = restSec(it.exId);
   if (s && s.warm) sec = Math.min(sec, 60);
   if (!sec) return;
-  audioUnlock();
+  if (gesture) audioUnlock(); // dźwięk odblokowujemy tylko przy dotknięciu (nie w trakcie dyktowania)
   S.active.rest = { end: Date.now() + sec * 1000, total: sec, exId: it.exId };
   clearTimeout(restDoneT); restDoneT = null;
   restRun();

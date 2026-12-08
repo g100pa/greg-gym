@@ -1,5 +1,6 @@
 // GREG Gym — dyktowanie: zdanie po polsku → serie w treningu.
-// Mowę zamienia na tekst iPhone (mikrofon na klawiaturze); tu rozumiemy tekst, np.
+// v1.7 (wybór Grega): bez osobnego okna i przycisków mikrofonu — jedno pole na górze ekranu treningu.
+// Mowę zamienia na tekst iPhone (🎤 na klawiaturze); tu rozumiemy tekst, np.
 // „wyciskanie na ławce płaskiej 70 kg 8 razy”, „3 serie po 10 przysiad 100 kilo”, „deska minuta”.
 'use strict';
 
@@ -179,24 +180,22 @@ function parseVoice(text) {
 }
 const voiceComplete = (res) => res.length > 0 && res.every((it) => it.ex && !it.missing.length);
 
-// ---------- Okno dyktowania ----------
-const SRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-let voiceTimer = null, voiceUndo = null, recog = null;
+// ---------- Pole „Powiedz albo wpisz” na ekranie treningu ----------
+let voiceTimer = null, voiceUndo = null, voiceBusy = false;
+const VOICE_HINT = 'Zapiszę sam, gdy zrozumiem całe polecenie.';
 
-SHEETS.voice = () => `<div class="sheet" role="dialog" aria-modal="true" aria-label="Dyktowanie serii"><div class="grabber"></div>
-  <div class="sheet-head"><button class="nav-btn" data-a="voiceCancel" style="justify-self:start">Anuluj</button><h2>Powiedz, co zrobiłeś</h2><button class="nav-btn bold" id="voice-save" data-a="voiceSave" style="justify-self:end">Zapisz</button></div>
-  <textarea id="voice-text" class="voice-in" data-f="voice" rows="3" placeholder="np. wyciskanie na ławce płaskiej 70 kg 8 razy" enterkeyhint="done" autocomplete="off" autocorrect="off" spellcheck="false">${esc(sheet.text || '')}</textarea>
-  ${SRec ? '<button class="btn btn-tinted" data-a="listen" id="listen-btn">🎙 Słuchaj</button>' : ''}
-  <p class="small muted" id="voice-hint">🎤 Dotknij mikrofonu na klawiaturze i mów. Zapiszę sam, gdy zrozumiem całe polecenie.</p>
-  <div id="voice-preview"></div>
-  <details class="voice-ex"><summary>Przykłady</summary><ul>
-    <li>wyciskanie na ławce płaskiej 70 kg 8 razy</li><li>3 serie po 10, przysiad 100 kilo</li><li>martwy ciąg 120 na 5, potem 130 na 3</li>
-    <li>podciąganie 10 razy · podciąganie z obciążeniem 10 kg 6 razy</li><li>deska minuta 30 sekund · spacer farmera 40 metrów 32 kg</li>
-    <li>rozgrzewka wyciskanie 40 kg 10 razy</li><li>jeszcze 75 kg 6 razy (to samo ćwiczenie)</li></ul></details></div>`;
+function voiceFieldHtml() {
+  const txt = ui.vtext || '';
+  return `<div class="card voice-card"><textarea id="voice-text" class="note voice-field" data-f="voice" rows="1"
+    placeholder="🎤 Powiedz albo wpisz, co zrobiłeś — np. przysiad 100 kg 5 razy" enterkeyhint="done"
+    autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Powiedz albo wpisz, co zrobiłeś">${esc(txt)}</textarea>
+    <div id="voice-out"${txt ? '' : ' class="hidden"'}><div id="voice-preview">${txt ? voicePreviewHtml(parseVoice(txt)) : ''}</div>
+    <p class="small muted" id="voice-hint">${VOICE_HINT}</p></div></div>`;
+}
 
 function voicePreviewHtml(res) {
   if (!res.length) return '';
-  return `<div class="list" style="margin-top:10px">${res.map((it) => {
+  return `<div class="list voice-list">${res.map((it) => {
     if (!it.ex) return `<div class="list-row"><span aria-hidden="true">❓</span><div class="grow"><div class="t">Nie rozpoznałem ćwiczenia</div><div class="s">„${esc(it.unknown)}” — powiedz pełniej albo dodaj je w Ćwiczeniach</div></div></div>`;
     const n = it.sets.length;
     const what = it.missing.length
@@ -206,25 +205,32 @@ function voicePreviewHtml(res) {
   }).join('')}</div>`;
 }
 function voiceUpdate(auto = true) {
-  const res = parseVoice(sheet.text || '');
-  sheet.res = res;
+  const res = parseVoice(ui.vtext || '');
+  ui.vres = res;
   const ok = voiceComplete(res);
+  const out = $('#voice-out'); if (out) out.classList.toggle('hidden', !(ui.vtext || '').trim());
   const prev = $('#voice-preview'); if (prev) prev.innerHTML = voicePreviewHtml(res);
-  const btn = $('#voice-save'); if (btn) btn.style.opacity = ok ? '1' : '.4';
   const hint = $('#voice-hint');
   clearTimeout(voiceTimer);
   if (ok && auto) {
     if (hint) hint.textContent = '✅ Rozumiem — zapisuję za chwilę…';
-    voiceTimer = setTimeout(() => { if (sheet && sheet.type === 'voice') voiceApply(); }, 2200);
+    voiceTimer = setTimeout(voiceApply, 2200);
   } else if (hint) {
-    hint.textContent = res.length ? 'Dopowiedz brakujące dane albo popraw tekst.' : '🎤 Dotknij mikrofonu na klawiaturze i mów. Zapiszę sam, gdy zrozumiem całe polecenie.';
+    hint.textContent = ok ? 'Dotknij „Gotowe” na klawiaturze, żeby zapisać.' : res.length ? 'Dopowiedz brakujące dane albo popraw tekst.' : VOICE_HINT;
   }
 }
+// Najpierw kończymy dyktowanie (chowamy klawiaturę), dopiero po chwili zapisujemy i odświeżamy ekran.
 function voiceApply() {
   clearTimeout(voiceTimer);
-  const res = sheet && sheet.res;
-  if (!res || !voiceComplete(res)) { toast('Jeszcze nie rozumiem całego polecenia'); return; }
-  if (recog) { try { recog.abort(); } catch (e) { /* już zatrzymane */ } recog = null; }
+  if (voiceBusy) return;
+  const res = ui.vres;
+  if (!res || !voiceComplete(res)) { if ((ui.vtext || '').trim()) toast('Jeszcze nie rozumiem całego polecenia'); return; }
+  voiceBusy = true;
+  const ta = $('#voice-text'); if (ta) { ta.readOnly = true; ta.blur(); }
+  const hint = $('#voice-hint'); if (hint) hint.textContent = '✅ Zapisuję…';
+  setTimeout(() => { try { voiceCommit(res); } finally { voiceBusy = false; } }, 350);
+}
+function voiceCommit(res) {
   voiceUndo = S.active ? clone(S.active) : null;
   if (!S.active) S.active = { id: uid(), start: Date.now(), note: '', items: [] };
   const w = S.active, names = [];
@@ -241,47 +247,25 @@ function voiceApply() {
     const n = it.sets.length;
     names.push(`${it.ex.name} ${n > 1 ? n + '× ' : ''}${setLong(it.sets[0], it.ex.type)}`);
   }
-  save(); closeSheet(); render();
-  if (lastItem) startRest(lastItem, lastSet); // v1.6: przerwa rusza też po zapisie głosem
+  ui.vtext = ''; ui.vres = null;
+  save(); render();
+  // Przerwa rusza też po zapisie głosem — chwilę później i bez włączania dźwięku w trakcie dyktowania.
+  if (lastItem) setTimeout(() => { if (S.active && S.active.items.includes(lastItem) && !S.active.rest) startRest(lastItem, lastSet, false); }, 600);
   toast(`Zapisano: ${names.join('; ')}`, { a: 'voiceUndo', label: 'Cofnij' });
 }
 
 Object.assign(ACTIONS, {
-  voice() {
-    openSheet({ type: 'voice', text: '' });
-    const el = $('#voice-text'); if (el) el.focus();
-  },
-  voiceCancel() { clearTimeout(voiceTimer); if (recog) { try { recog.abort(); } catch (e) { /* — */ } recog = null; } closeSheet(); },
-  voiceSave() { voiceUpdate(false); voiceApply(); },
   voiceUndo() {
     S.active = voiceUndo; voiceUndo = null; save(); render(); toast('Cofnięto zapis z dyktowania');
-  },
-  listen() {
-    if (!SRec) return;
-    try {
-      recog = new SRec();
-      recog.lang = 'pl-PL'; recog.interimResults = true; recog.continuous = false;
-      recog.onresult = (ev) => {
-        const txt = [...ev.results].map((r) => r[0].transcript).join(' ');
-        const el = $('#voice-text'); if (el) el.value = txt;
-        sheet.text = txt;
-        voiceUpdate(ev.results[ev.results.length - 1].isFinal);
-      };
-      recog.onerror = () => { const h = $('#voice-hint'); if (h) h.textContent = 'Słuchanie w aplikacji niedostępne — użyj mikrofonu na klawiaturze 🎤.'; };
-      recog.onend = () => { recog = null; const b = $('#listen-btn'); if (b) b.textContent = '🎙 Słuchaj'; };
-      recog.start();
-      const b = $('#listen-btn'); if (b) b.textContent = '👂 Słucham…';
-    } catch (e) {
-      const h = $('#voice-hint'); if (h) h.textContent = 'Słuchanie w aplikacji niedostępne — użyj mikrofonu na klawiaturze 🎤.';
-    }
   },
 });
 
 document.addEventListener('input', (ev) => {
-  if (ev.target.id !== 'voice-text' || !sheet || sheet.type !== 'voice') return;
-  sheet.text = ev.target.value;
+  if (ev.target.id !== 'voice-text') return;
+  ui.vtext = ev.target.value;
+  autosize(ev.target);
   voiceUpdate(true);
 });
 document.addEventListener('keydown', (ev) => {
-  if (ev.target.id === 'voice-text' && ev.key === 'Enter') { ev.preventDefault(); ACTIONS.voiceSave(); }
+  if (ev.target.id === 'voice-text' && ev.key === 'Enter') { ev.preventDefault(); voiceUpdate(false); voiceApply(); }
 });

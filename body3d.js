@@ -1,8 +1,10 @@
 // GREG Gym — sylwetka 3D (WebGL, bez bibliotek).
 // Model: prawdziwe mięśnie i kości z BodyParts3D (© The Database Center for Life Science, CC BY 4.0),
 // przerobione skryptem `tools/convert_bodyparts3d.py` na lekki plik `body.bin` (15 partii + szare tło).
-// Palec: obrót w każdą stronę · dwa palce: przybliżanie i przesuwanie · dotknięcie: podświetlenie + wiersz pod sylwetką,
-// dotknięcie dymku → ćwiczenia i rekordy partii. Brak WebGL albo pliku → płaska mapa (bodyMap w body.js).
+// Palec: obrót tylko w poziomie (od v1.7; pionowy ruch przewija stronę, po przybliżeniu przesuwa sylwetkę) · dwa palce:
+// przybliżanie i przesuwanie · dotknięcie: podświetlenie + wiersz pod sylwetką → ćwiczenia i rekordy partii.
+// Bez głowy (v1.7, wzór od Grega): wszystko powyżej połowy szyi jest ucinane w shaderze (CUT).
+// Brak WebGL albo pliku → płaska mapa (bodyMap w body.js).
 'use strict';
 
 const Body3D = (() => {
@@ -12,9 +14,10 @@ const Body3D = (() => {
     'Najszersze', 'Kaptury i środek pleców', 'Dolne plecy', 'Pośladki', 'Przód uda', 'Tył uda', 'Łydki', 'Przywodziciele'];
   const NG = 18, BONE = 16, SKIN = 17;
   // Szaro-zielony = „gotowe” i mięśnie bez partii (jeden kolor — mięśnie zlewają się jak w atlasie, v1.4).
-  const GREY = [0.55, 0.62, 0.585], BONE_C = [0.8, 0.78, 0.73], SKIN_C = [0.55, 0.62, 0.585];
+  const GREY = [0.55, 0.62, 0.585], BONE_C = [0.66, 0.7, 0.67], SKIN_C = [0.55, 0.62, 0.585];
   const TINT = { green: 0, orange: 0.55, red: 0.68 }; // jak mocno kolor regeneracji barwi szary mięsień
-  const FOV = 22 * Math.PI / 180, PITCH_MAX = 1.25, ZOOM_MAX = 6, TURN = Math.PI / 300;
+  const FOV = 22 * Math.PI / 180, ZOOM_MAX = 6, TURN = Math.PI / 300;
+  let CUT = 1392; // mm (oś z modelu: stopy ok. −78, czubek głowy 1641) — cięcie w połowie szyi
   const URL_BIN = 'body.bin';
 
   // ---------- Macierze 4×4 (kolumnowo, jak w WebGL) ----------
@@ -36,36 +39,56 @@ const Body3D = (() => {
   const VS = `attribute vec3 aP; attribute vec3 aN; attribute float aG;
 uniform mat4 uMVP; uniform mat3 uNR; uniform vec3 uLo; uniform float uSc;
 uniform vec3 uCol[${NG}]; uniform float uSel;
-varying vec3 vN; varying vec3 vC; varying float vS;
+varying vec3 vN; varying vec3 vC; varying float vS; varying float vZ;
 void main() {
   vec3 p = uLo + aP * uSc;
+  vZ = p.z;
   vC = uCol[int(aG + 0.5)];
   vS = (aG > 0.5 && abs(aG - uSel) < 0.5) ? 1.0 : 0.0;
   vN = uNR * aN;
   gl_Position = uMVP * vec4(p, 1.0);
 }`;
   const FS = `precision mediump float;
-varying vec3 vN; varying vec3 vC; varying float vS;
-uniform float uPulse;
+varying vec3 vN; varying vec3 vC; varying float vS; varying float vZ;
+uniform float uPulse; uniform float uCut;
 void main() {
+  if (vZ > uCut) discard; // bez głowy
   float ln = length(vN);
   vec3 n = ln > 1e-4 ? vN / ln : vec3(0.0, 0.0, 1.0);
   if (n.z < 0.0) n = -n; // strona od widza (wnętrze, zawinięty trójkąt) — oświetlona jak przód
   vec3 L = normalize(vec3(-0.45, 0.6, 0.66));
-  float key = max(dot(n, L), 0.0);
-  float fill = max(dot(n, normalize(vec3(0.75, 0.05, 0.5))), 0.0) * 0.25;
-  float amb = mix(0.22, 0.36, n.y * 0.5 + 0.5);
+  // v1.7: miękkie światło (półlambert, jaśniejszy cień) — mniej ostrych bruzd i bez ciemnych kropek
+  float h = dot(n, L) * 0.5 + 0.5;
+  float key = h * h;
+  float fill = max(dot(n, normalize(vec3(0.75, 0.05, 0.5))), 0.0) * 0.2;
+  float amb = mix(0.34, 0.42, n.y * 0.5 + 0.5);
   float edge = pow(1.0 - max(n.z, 0.0), 2.0);
-  float sp = pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 24.0) * 0.08;
+  float sp = pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 16.0) * 0.05;
   vec3 c = vC;
   if (vS > 0.5) c = mix(c, vec3(0.62, 0.8, 1.0), 0.35 + 0.15 * uPulse);
-  vec3 col = c * (amb + 0.78 * key + fill) * (1.0 - 0.18 * edge) + vec3(sp);
+  vec3 col = c * (amb + 0.62 * key + fill) * (1.0 - 0.12 * edge) + vec3(sp);
   gl_FragColor = vec4(col, 1.0);
 }`;
+  // Dotyk: numer partii nie może się „rozmywać” między wierzchołkami (np. ścięgno 16 i mięsień 0 dawały w środku
+  // trójkąta 8 = najszersze). v1.7: każdy wierzchołek niesie „głos” na swoją partię (0 = brak), piksel bierze
+  // partię najbliższego wierzchołka — bez wartości pośrednich.
   const PVS = `attribute vec3 aP; attribute float aG; uniform mat4 uMVP; uniform vec3 uLo; uniform float uSc;
-varying float vG; void main() { vG = aG; gl_Position = uMVP * vec4(uLo + aP * uSc, 1.0); }`;
-  const PFS = `precision mediump float; varying float vG;
-void main() { float g = (vG > 0.5 && vG < 15.5) ? vG : 0.0; gl_FragColor = vec4(g / 15.0, 0.0, 0.0, 1.0); }`;
+varying vec4 vA; varying vec4 vB; varying vec4 vC; varying vec4 vD; varying float vZ;
+void main() {
+  float g = (aG > 0.5 && aG < 15.5) ? aG : 0.0;
+  vA = vec4(equal(vec4(g), vec4(0.0, 1.0, 2.0, 3.0))); vB = vec4(equal(vec4(g), vec4(4.0, 5.0, 6.0, 7.0)));
+  vC = vec4(equal(vec4(g), vec4(8.0, 9.0, 10.0, 11.0))); vD = vec4(equal(vec4(g), vec4(12.0, 13.0, 14.0, 15.0)));
+  vec3 p = uLo + aP * uSc; vZ = p.z; gl_Position = uMVP * vec4(p, 1.0);
+}`;
+  const PFS = `precision mediump float; varying vec4 vA; varying vec4 vB; varying vec4 vC; varying vec4 vD; varying float vZ; uniform float uCut;
+#define T(v, i) if (v > best) { best = v; id = i; }
+void main() {
+  if (vZ > uCut) discard;
+  float best = vA.x, id = 0.0;
+  T(vA.y, 1.0) T(vA.z, 2.0) T(vA.w, 3.0) T(vB.x, 4.0) T(vB.y, 5.0) T(vB.z, 6.0) T(vB.w, 7.0)
+  T(vC.x, 8.0) T(vC.y, 9.0) T(vC.z, 10.0) T(vC.w, 11.0) T(vD.x, 12.0) T(vD.y, 13.0) T(vD.z, 14.0) T(vD.w, 15.0)
+  gl_FragColor = vec4(id / 15.0, 0.0, 0.0, 1.0);
+}`;
 
   // ---------- Stan ----------
   let canvas = null, gl = null, prog = null, pprog = null, U = {}, PU = {}, state = null;
@@ -99,8 +122,8 @@ void main() { float g = (vG > 0.5 && vG < 15.5) ? vG : 0.0; gl_FragColor = vec4(
       if (!gl) return false;
       const gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
       if (!gl2 && !gl.getExtension('OES_element_index_uint')) return false;
-      prog = program(VS, FS, ['uMVP', 'uNR', 'uLo', 'uSc', 'uCol', 'uSel', 'uPulse'], U);
-      pprog = program(PVS, PFS, ['uMVP', 'uLo', 'uSc'], PU);
+      prog = program(VS, FS, ['uMVP', 'uNR', 'uLo', 'uSc', 'uCol', 'uSel', 'uPulse', 'uCut'], U);
+      pprog = program(PVS, PFS, ['uMVP', 'uLo', 'uSc', 'uCut'], PU);
       gl.enable(gl.DEPTH_TEST);
       bindEvents();
       canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); state = false; });
@@ -145,11 +168,11 @@ void main() { float g = (vG > 0.5 && vG < 15.5) ? vG : 0.0; gl_FragColor = vec4(
       const x = acc[v * 3], y = acc[v * 3 + 1], z = acc[v * 3 + 2], l = Math.hypot(x, y, z) || 1;
       N[v * 4] = Math.round(x / l * 127); N[v * 4 + 1] = Math.round(y / l * 127); N[v * 4 + 2] = Math.round(z / l * 127);
     }
-    // Środek ciała i wysokość — do kadrowania.
+    // Środek ciała i wysokość — do kadrowania (bez głowy: góra = cięcie CUT).
     let zMin = 65535, zMax = 0;
     for (let v = 2; v < P.length; v += 3) { if (P[v] < zMin) zMin = P[v]; if (P[v] > zMax) zMax = P[v]; }
-    const height = (zMax - zMin) * sc, cz = lo[2] + (zMin + zMax) / 2 * sc;
-    return { nT, P, G, N, I, lo, sc, center: [0, -105, cz], height };
+    const z0 = lo[2] + zMin * sc, z1 = Math.min(lo[2] + zMax * sc, CUT);
+    return { nT, P, G, N, I, lo, sc, center: [0, -105, (z0 + z1) / 2], height: z1 - z0 };
   }
   function upload(m) {
     const buf = (data, target = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
@@ -208,6 +231,9 @@ void main() { float g = (vG > 0.5 && vG < 15.5) ? vG : 0.0; gl_FragColor = vec4(
   }
   function draw() {
     if (!state || !model || !canvas.isConnected) return;
+    // Bez przybliżenia pionowy ruch palca przewija stronę; po przybliżeniu cały dotyk należy do sylwetki.
+    const ta = zoom > 1.01 ? 'none' : 'pan-y';
+    if (canvas.style.touchAction !== ta) canvas.style.touchAction = ta;
     resize();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -225,6 +251,7 @@ void main() { float g = (vG > 0.5 && vG < 15.5) ? vG : 0.0; gl_FragColor = vec4(
     gl.uniform3fv(U.uCol, cols);
     gl.uniform1f(U.uSel, sel);
     gl.uniform1f(U.uPulse, pulse);
+    gl.uniform1f(U.uCut, CUT);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, model.bI);
     gl.drawElements(gl.TRIANGLES, model.nT * 3, gl.UNSIGNED_INT, 0);
   }
@@ -267,6 +294,7 @@ void main() { float g = (vG > 0.5 && vG < 15.5) ? vG : 0.0; gl_FragColor = vec4(
     gl.uniformMatrix4fv(PU.uMVP, false, matrices().mvp);
     gl.uniform3fv(PU.uLo, model.lo);
     gl.uniform1f(PU.uSc, model.sc);
+    gl.uniform1f(PU.uCut, CUT);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, model.bI);
     gl.drawElements(gl.TRIANGLES, model.nT * 3, gl.UNSIGNED_INT, 0);
     // Okienko wokół palca — trafienie w kość albo szczelinę bierze najbliższą partię (do ok. 14 pt).
@@ -388,8 +416,13 @@ void main() { float g = (vG > 0.5 && vG < 15.5) ? vG : 0.0; gl_FragColor = vec4(
         if (!gest.moved && Math.hypot(dx, dy) > 7) { gest.moved = true; hideTip(); }
         if (!gest.moved) return;
         const now = performance.now(), slow = 1 / Math.sqrt(zoom);
-        yaw = gest.yaw0 + dx * TURN * slow;
-        pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, gest.pitch0 + dy * TURN * slow));
+        yaw = gest.yaw0 + dx * TURN * slow; // v1.7: tylko w poziomie
+        if (zoom > 1.01) { // po przybliżeniu ruch w pionie przesuwa sylwetkę (np. z klatki na nogi)
+          const r = canvas.getBoundingClientRect();
+          panY -= (e.clientY - (gest.ly ?? gest.y0)) / r.height * 2;
+          clampPan();
+        }
+        gest.ly = e.clientY;
         vel = (e.clientX - gest.lx) * TURN * slow / Math.max(8, now - gest.lt);
         gest.lx = e.clientX; gest.lt = now;
         kick();
@@ -455,7 +488,7 @@ void main() { float g = (vG > 0.5 && vG < 15.5) ? vG : 0.0; gl_FragColor = vec4(
     },
     turn(target) { hideTip(); animate({ yaw: target, pitch: 0 }); },
     groups: GROUPS,
-    _debug: { pick, select, view: (v) => { if ('yaw' in v) yaw = v.yaw; if ('pitch' in v) pitch = v.pitch; if ('zoom' in v) zoom = v.zoom; if ('panX' in v) panX = v.panX; if ('panY' in v) panY = v.panY; vel = 0; tween = null; draw(); } },
+    _debug: { pick, select, state: () => ({ yaw, pitch, zoom, panX, panY }), cut: (z) => { CUT = z; draw(); }, view: (v) => { if ('yaw' in v) yaw = v.yaw; if ('pitch' in v) pitch = v.pitch; if ('zoom' in v) zoom = v.zoom; if ('panX' in v) panX = v.panX; if ('panY' in v) panY = v.panY; vel = 0; tween = null; draw(); } },
   };
 })();
 ACTIONS.b3turn = (d) => Body3D.turn(Number(d.y) * Math.PI / 180);

@@ -152,9 +152,15 @@ h1, h2, h3, p { margin: 0; }
 .chart text { fill: var(--label-2); font-size: 11px; font-family: var(--font); }
 .chart .big { fill: var(--label); font-size: 13px; font-weight: 600; }
 
+/* Dok (v1.7): pasek kart, timer przerwy, okna od dołu i komunikaty w jednej warstwie na całą wysokość ekranu.
+   Obejście błędu iOS w aplikacji z ikony: na krótkich stronach przeglądarka liczyła ekran bez paska stanu i pasek kart
+   wisiał za wysoko — app.js (fixDock) daje wtedy dokowi pełną wysokość ekranu. */
+.dock { position: fixed; left: 0; top: 0; width: 100%; height: 100%; z-index: 30; pointer-events: none; }
+.sa-probe { position: fixed; top: 0; left: 0; width: 0; height: env(safe-area-inset-top, 0px); visibility: hidden; pointer-events: none; }
+
 /* Pasek kart */
 .tabbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; pointer-events: auto;
   display: flex; justify-content: space-around;
   padding: 0 0 var(--safe-bottom);
   background: rgba(22, 22, 24, .86);
@@ -167,9 +173,10 @@ h1, h2, h3, p { margin: 0; }
 .tabbar .dot { position: absolute; }
 
 /* Arkusze (sheets) */
-.overlay { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .55); display: flex; align-items: flex-end; justify-content: center; animation: fade .2s ease; }
-.sheet { width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--bg-elevated); border-radius: 14px 14px 0 0; padding: 8px 16px calc(16px + var(--safe-bottom)); animation: up .25s ease; }
-.sheet.tall { height: 92vh; display: flex; flex-direction: column; overflow: hidden; }
+.overlay { position: absolute; inset: 0; z-index: 50; pointer-events: auto; background: rgba(0, 0, 0, .55); display: flex; align-items: flex-end; justify-content: center; padding-top: calc(var(--safe-top) + 12px); animation: fade .2s ease; }
+/* v1.7: arkusz nigdy nie wchodzi pod pasek stanu (tam iPhone nie przyjmuje dotknięć) */
+.sheet { width: 100%; max-width: 640px; max-height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--bg-elevated); border-radius: 14px 14px 0 0; padding: 8px 16px calc(16px + var(--safe-bottom)); animation: up .25s ease; }
+.sheet.tall { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
 .sheet.tall .sheet-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; margin: 0 -16px; padding: 0 16px; }
 .sheet .grabber { width: 36px; height: 5px; border-radius: 3px; background: var(--fill-2); margin: 0 auto 8px; }
 .sheet-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 44px; margin-bottom: 8px; }
@@ -187,7 +194,7 @@ h1, h2, h3, p { margin: 0; }
 .summary-big { font-size: 48px; text-align: center; margin: 8px 0 4px; }
 
 /* Komunikat (toast) */
-.toast { position: fixed; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: calc(100vw - 32px); bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 16px); transform: translateY(20px); z-index: 60; background: rgba(58, 58, 60, .97); color: var(--label); padding: 10px 16px; border-radius: 12px; font-size: 15px; max-width: 90vw; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; display: flex; gap: 12px; align-items: center; }
+.toast { position: absolute; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: calc(100vw - 32px); bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 16px); transform: translateY(20px); z-index: 60; background: rgba(58, 58, 60, .97); color: var(--label); padding: 10px 16px; border-radius: 12px; font-size: 15px; max-width: 90vw; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; display: flex; gap: 12px; align-items: center; }
 .toast.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
 .toast button { color: var(--accent); font-weight: 600; white-space: nowrap; flex: 0 0 auto; }
 
@@ -199,7 +206,6 @@ h1, h2, h3, p { margin: 0; }
 .nav-title.lt { opacity: 0; transition: opacity .2s; }
 .nav.scrolled .nav-title.lt { opacity: 1; }
 .nav-left .nav-btn svg { width: 12px; height: 20px; margin-right: 4px; }
-.nav-left .nav-btn.mic-nav svg { width: 24px; height: 24px; margin: 0; stroke-width: 2; }
 
 /* v1.1 — mapa ciała */
 .bodymap { width: 100%; height: auto; display: block; }
@@ -215,20 +221,17 @@ h1, h2, h3, p { margin: 0; }
 .st-dot { width: 14px; height: 14px; border-radius: 7px; flex: none; }
 
 /* v1.1 — dyktowanie */
-.voice-in { width: 100%; min-height: 84px; border: 0; border-radius: 12px; background: var(--fill); padding: 12px; font-size: 18px; line-height: 1.35; resize: none; outline: none; margin-bottom: 8px; }
-.voice-in::placeholder { color: var(--label-3); }
-.voice-ex { margin-top: 12px; font-size: 14px; color: var(--label-2); }
-.voice-ex summary { color: var(--accent); cursor: pointer; padding: 6px 0; }
-.voice-ex ul { margin: 4px 0 0; padding-left: 18px; line-height: 1.6; }
+/* v1.7: pole „Powiedz albo wpisz” na górze ekranu treningu (zamiast okna dyktowania) */
+.voice-card { padding: 12px 14px; }
+.voice-field { font-size: 17px; min-height: 23px; }
+#voice-out { margin-top: 10px; }
+.voice-card .list { background: var(--fill); margin-bottom: 8px; }
 .body-actions { display: flex; gap: 10px; align-items: center; }
 .body-actions .btn { margin: 10px 0; }
-.mic-btn { width: 50px; flex: 0 0 50px; padding: 0; }
-.mic-btn.wide { width: 100%; flex: 1 1 auto; }
-.mic-btn svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* Sylwetka 3D */
 .b3-card { padding-top: 8px; }
 .b3-slot { position: relative; height: 440px; margin: 0 -8px; }
-.b3-canvas { display: block; width: 100%; height: 100%; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.b3-canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: grab; }
 .b3-seg { max-width: 240px; margin: 6px auto 8px; }
 /* Partia pod sylwetką 3D (v1.5: stały wiersz — nie zachodzi na model ani przyciski) */
 .b3-info { height: 56px; margin: 6px 0 0; display: flex; align-items: center; justify-content: center; }
@@ -289,7 +292,7 @@ h1, h2, h3, p { margin: 0; }
 .vrow .vbar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
 
 /* Timer przerwy: pasek nad paskiem kart (od v1.6 bez pływającego mikrofonu); toast wędruje wyżej */
-.rest { position: fixed; left: 16px; right: 16px; bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 16px); z-index: 34; height: 58px; display: flex; align-items: center; gap: 6px; padding: 0 9px 0 14px; border-radius: 16px; background: rgba(44, 44, 46, .97); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); overflow: hidden; color: var(--label); }
+.rest { position: absolute; pointer-events: auto; left: 16px; right: 16px; bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 16px); z-index: 34; height: 58px; display: flex; align-items: center; gap: 6px; padding: 0 9px 0 14px; border-radius: 16px; background: rgba(44, 44, 46, .97); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); overflow: hidden; color: var(--label); }
 .rest-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .08); }
 .rest-bar i { display: block; height: 100%; background: var(--accent); transition: width .25s linear; }
 .rest-main { flex: 1; min-width: 0; }
