@@ -2,7 +2,7 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '1.9.0';
+const VERSION = '1.11.0';
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -134,7 +134,7 @@ function migrateGroups(list) {
 let S = load();
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
-  catch (e) { toast('Nie udało się zapisać danych. Zrób kopię zapasową.'); }
+  catch (e) { toast('Błąd zapisu danych — zrób kopię'); }
 }
 const sortW = () => S.workouts.sort((a, b) => b.start - a.start);
 
@@ -151,7 +151,7 @@ const TYPES = {
   time: { label: 'Czas', cols: ['kg', 'Czas'], f2: 't' },
   dist: { label: 'Dystans', cols: ['kg', 'Metry'], f2: 'd' },
   // v1.8: bieg — dystans + czas, tempo liczy aplikacja; bez kolumny kg. Pola wpisu: km → `d` (metry), czas → `t` (s).
-  run: { label: 'Bieg (dystans + czas)', cols: ['km', 'Czas'], f2: 't', in1: 'km', in2: 'rt', fs: ['d', 't'] },
+  run: { label: 'Bieg', cols: ['km', 'Czas'], f2: 't', in1: 'km', in2: 'rt', fs: ['d', 't'] },
 };
 const fieldsOf = (type) => TYPES[type].fs || ['w', TYPES[type].f2];
 
@@ -186,7 +186,7 @@ function setShort(s, type) {
 function setLong(s, type) {
   if (type === 'wr') return `${fmt(s.w || 0, 2)} kg × ${s.r}`;
   if (type === 'bw' && s.w) return `${s.w > 0 ? '+' : ''}${fmt(s.w, 2)} kg × ${s.r}`;
-  if (type === 'run') { const p = paceOf(s); return setShort(s, type) + (p ? ` · ${fmtPace(p)}` : ''); }
+  if (type === 'run') { const p = paceOf(s); return setShort(s, type) + (p ? ` · ${fmtPace(p)}` : '') + (s.hr ? ` · ♥ ${s.hr}${s.hrx ? `/${s.hrx}` : ''}` : ''); }
   return setShort(s, type);
 }
 
@@ -394,6 +394,7 @@ function series(exId, def) {
 }
 
 function wTitle(w) {
+  if (w.items.length === 1 && itemType(w.items[0]) === 'run') return exById(w.items[0].exId).name; // v1.10: sam bieg → „Bieg”, „Bieżnia”
   const g = [];
   for (const it of w.items) { const x = exById(it.exId).group; if (!g.includes(x)) g.push(x); }
   return g.slice(0, 3).join(', ') || 'Trening';
@@ -452,7 +453,7 @@ function backupDue() {
 
 // Wykres liniowy (SVG, bez bibliotek). Oś X = czas, więc widać też przerwy w treningach.
 function chart(pts, unit, hiLabel = 'Najlepiej', lowBetter = false) {
-  if (pts.length < 2) return '<p class="muted center small" style="padding:18px 0">Wykres pojawi się po 2 pomiarach.</p>';
+  if (pts.length < 2) return '<p class="muted center small" style="padding:18px 0">Za mało danych</p>';
   const W = 340, H = 170, L = 6, R = 6, T = 26, B = 22;
   const ys = pts.map((p) => p.v);
   let lo = Math.min(...ys), hi = Math.max(...ys);
@@ -547,12 +548,12 @@ const standalone = window.matchMedia('(display-mode: standalone)').matches || na
 
 function installHint() {
   if (!isIOS || standalone) return '';
-  return `<div class="banner info"><div class="grow"><b>Dodaj do ekranu głównego</b>Dotknij Udostępnij → „Do ekranu początkowego”. Potem trenuj zawsze z ikony — dane z Safari i z ikony są zapisywane osobno.</div></div>`;
+  return `<div class="banner info"><div class="grow"><b>Dodaj do ekranu głównego</b>Udostępnij → „Do ekranu początkowego”</div></div>`;
 }
 function backupBanner() {
   if (!backupDue()) return '';
-  const when = S.lastBackup ? `Ostatnia kopia: ${daysAgoText(Date.parse(S.lastBackup))}.` : 'Nie ma jeszcze żadnej kopii.';
-  return `<div class="banner"><div class="grow"><b>Czas na kopię zapasową</b>${when} Zapisz plik w iCloud Drive, żeby nic nie zginęło.</div><button class="row-btn" data-a="quickBackup">Zrób kopię</button></div>`;
+  const when = S.lastBackup ? `Ostatnia: ${daysAgoText(Date.parse(S.lastBackup))}` : 'Brak kopii';
+  return `<div class="banner"><div class="grow"><b>Kopia zapasowa</b>${when}</div><button class="row-btn" data-a="quickBackup">Zrób kopię</button></div>`;
 }
 
 // ---------- Kalendarz treningów (karta Historia) ----------
@@ -596,7 +597,7 @@ function calendarDay(byDay) {
   const ws = byDay[ui.calD] || [];
   const [y, m, d] = ui.calD.split('-').map(Number);
   let b = `<div class="section-h">${esc(DF.full.format(new Date(y, m - 1, d)))}</div>`;
-  if (!ws.length) return b + '<div class="card muted cal-none">Tego dnia nie było treningu.</div>';
+  if (!ws.length) return b + '<div class="card muted cal-none">Bez treningu</div>';
   for (const w of ws) {
     const st = wStats(w), prs = (w.prs || []).length;
     b += `<div class="list cal-w"><button class="list-row" data-a="openW" data-id="${w.id}"><div class="grow"><div class="t">${esc(wTitle(w))}</div><div class="s">${DF.time.format(w.start)}–${DF.time.format(w.end)} · ${dur(w.end - w.start)} · ${st.sets} ${plural(st.sets, 'seria', 'serie', 'serii')}${prs ? ` · 🏆 ${prs}` : ''}</div></div>${CHEV}</button>
@@ -612,7 +613,7 @@ const VIEWS = {
   history() {
     const byDay = workoutsByDay();
     const top = calendarCard(byDay);
-    if (!S.workouts.length) return { title: 'Historia', large: true, body: top + '<div class="empty"><h3>Brak treningów</h3><p>Zakończone treningi pojawią się tutaj i w kalendarzu.</p></div>' };
+    if (!S.workouts.length) return { title: 'Historia', large: true, body: top + '<div class="empty"><h3>Brak treningów</h3></div>' };
     let b = top + calendarDay(byDay), month = '';
     for (const w of S.workouts) {
       const m = DF.month.format(w.start);
@@ -627,7 +628,7 @@ const VIEWS = {
     const w = S.workouts.find((x) => x.id === v.id);
     if (!w) return { title: 'Trening', body: '<div class="empty">Nie ma takiego treningu.</div>' };
     const st = wStats(w), prs = (w.prs || []).length;
-    let b = `<p class="subtitle">${esc(DF.full.format(w.start))}, ${DF.time.format(w.start)}–${DF.time.format(w.end)}</p>`;
+    let b = `<p class="subtitle">${esc(DF.full.format(w.start))}, ${DF.time.format(w.start)}–${DF.time.format(w.end)}${w.src ? ` · ${esc(w.src)}` : ''}</p>`;
     b += `<div class="kv">
       <div class="tile"><div class="k">Czas</div><div class="v">${dur(w.end - w.start)}</div></div>
       <div class="tile"><div class="k">Serie robocze</div><div class="v">${st.sets}</div></div>
@@ -652,7 +653,7 @@ const VIEWS = {
     const e = exById(v.id), type = e.type, rec = records(e.id, type), hist = exHistory(e.id);
     let b = `<p class="subtitle">${esc(e.group)} · ${esc(TYPES[type].label)}${e.custom ? ' · własne' : ''}</p>`;
     if (!hist.length) {
-      b += '<div class="empty"><h3>Jeszcze bez wyników</h3><p>Dodaj to ćwiczenie do treningu — rekordy i wykres pojawią się tutaj.</p></div>';
+      b += '<div class="empty"><h3>Brak wyników</h3></div>';
     } else {
       b += `<div class="section-h">Rekordy</div><div class="kv">${REC[type].filter((d) => !(d[4] && d[4].includes('opt')) || rec[d[0]]).map(([k, label, , unit]) => `<div class="tile"><div class="k">${label}</div><div class="v">${rec[k] ? esc(fmtVal(rec[k].v, unit, rec[k].s, type)) : '—'}</div><div class="d">${rec[k] ? esc(DF.dayY.format(rec[k].t)) : '&nbsp;'}</div></div>`).join('')}</div>`;
       const defs = CHART[type], m = defs.find((d) => d[0] === ui.metric[e.id]) || defs[0];
@@ -670,7 +671,7 @@ const VIEWS = {
     const key = k + side, arr = measSeries(key);
     let b = '';
     if (lr) b += `<div class="seg" role="tablist">${[['L', 'Lewa'], ['R', 'Prawa']].map(([s, t]) => `<button class="${s === side ? 'on' : ''}" role="tab" aria-selected="${s === side}" data-a="measSide" data-k="${k}" data-s="${s}">${t}</button>`).join('')}</div>`;
-    if (!arr.length) b += '<div class="empty"><h3>Brak pomiarów</h3><p>Dodaj pomiar tej strony — wykres pojawi się tutaj.</p></div>';
+    if (!arr.length) b += '<div class="empty"><h3>Brak pomiarów</h3></div>';
     else {
       b += `<div class="card">${chart(arr.map((x) => ({ t: dayT(x.d), v: x.v })), 'cm', 'Najwięcej')}</div>`;
       b += `<div class="section-h">Historia</div><div class="list">${arr.slice().reverse().map((x, i, a) => {
@@ -693,18 +694,17 @@ const VIEWS = {
       b += `<div class="small muted" style="margin-bottom:8px">${esc(DF.dayY.format(dayT(last.d)))}</div>`;
       if (bw.length > 1) b += chart(bw.map((x) => ({ t: dayT(x.d), v: x.kg })), 'kg', 'Najwięcej');
     } else {
-      b += '<p class="muted">Zapisuj wagę co jakiś czas — zobaczysz trend na wykresie.</p>';
+      b += '<p class="muted">Brak pomiarów</p>';
     }
     b += '<button class="btn btn-tinted" data-a="addBody">＋ Dodaj pomiar</button></div>';
     if (bw.length) b += `<div class="list">${bw.slice(-5).reverse().map((x) => `<button class="list-row" data-a="bodyMenu" data-d="${x.d}"><div class="grow">${esc(DF.dayY.format(dayT(x.d)))}</div><div class="v">${fmt(x.kg, 1)} kg</div></button>`).join('')}</div>`;
 
     b += measSection();
 
-    b += `<div class="section-h">Kopia zapasowa</div><div class="card"><p>${S.lastBackup ? `Ostatnia kopia: <b>${esc(DF.dayY.format(Date.parse(S.lastBackup)))}</b> (${daysAgoText(Date.parse(S.lastBackup))})` : 'Nie zrobiono jeszcze kopii zapasowej.'}</p>
-      <button class="btn btn-primary" data-a="quickBackup">Kopia jednym stuknięciem</button>
-      <button class="btn btn-gray" data-a="backup">Zapisz plik ręcznie</button>
-      <button class="btn btn-gray" data-a="restore">Przywróć z kopii</button></div>
-      <p class="section-f">Jednym stuknięciem: Skrót „${SHORTCUT}” zapisze plik od razu w folderze data (ustaw go raz). Ręcznie: Pliki → iCloud Drive → 789 → tech → projects → greg-gym → data. GREG Pro podsumuje z kopii Twój tydzień.</p>`;
+    b += `<div class="section-h">Kopia zapasowa</div><div class="card"><p>${S.lastBackup ? `Ostatnia: <b>${esc(DF.dayY.format(Date.parse(S.lastBackup)))}</b> (${daysAgoText(Date.parse(S.lastBackup))})` : 'Brak kopii'}</p>
+      <button class="btn btn-primary" data-a="quickBackup">Zrób kopię</button>
+      <button class="btn btn-gray" data-a="backup">Zapisz plik</button>
+      <button class="btn btn-gray" data-a="restore">Przywróć</button></div>`;
 
     const totalSets = S.workouts.reduce((a, w) => a + wStats(w).sets, 0);
     b += `<div class="section-h">Statystyki</div><div class="list">
@@ -715,8 +715,7 @@ const VIEWS = {
     b += `<div class="section-h">O aplikacji</div><div class="list">
       <div class="list-row"><div class="grow">Wersja</div><div class="v">${VERSION}</div></div>
       <div class="list-row"><div class="grow">Trwałe przechowywanie</div><div class="v">${persisted == null ? '—' : persisted ? 'włączone' : 'niepotwierdzone'}</div></div></div>
-      <p class="section-f">Dane są zapisane tylko na tym urządzeniu — bez kont i bez internetu. Aplikacja działa offline.</p>
-      <p class="section-f credit">Model ciała: BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">licencja</a>). Zmiany: uproszczone siatki, dorobione mięśnie najszersze grzbietu i kresa biała.</p>`;
+      <p class="section-f credit">Model ciała: BodyParts3D, © The Database Center for Life Science, CC BY 4.0 (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">licencja</a>), zmodyfikowany.</p>`;
     return { title: 'Profil', large: true, body: b };
   },
 };
@@ -734,7 +733,7 @@ function measValText(k, lr) {
 function measSection() {
   let b = '<div class="section-h">Pomiary ciała</div>';
   if (!S.meas.length) {
-    return b + '<div class="card"><p class="muted">Obwody w centymetrach: talia, klatka, barki, biodra, ramię, przedramię, udo, łydka. Mierz zawsze w tych samych miejscach, najlepiej rano.</p><button class="btn btn-tinted" data-a="addMeas">＋ Dodaj pomiary</button></div>';
+    return b + '<button class="btn btn-tinted" data-a="addMeas">＋ Dodaj pomiary</button>';
   }
   const last = S.meas[S.meas.length - 1];
   b += `<div class="list">${MEAS.map(([k, label, lr]) => {
@@ -742,24 +741,23 @@ function measSection() {
     if (!t) return '';
     return `<button class="list-row" data-a="openMeas" data-k="${k}"><div class="grow"><div class="t">${esc(label)}</div>${t.df ? `<div class="s">${esc(t.df)}</div>` : ''}</div><div class="v">${esc(t.v)}</div>${CHEV}</button>`;
   }).join('')}</div>`;
-  b += `<p class="section-f">Ostatni pomiar: ${esc(DF.dayY.format(dayT(last.d)))}. Pod nazwą zmiana od poprzedniego razu. Dotknij pomiaru — wykres i historia.</p>`;
+  b += `<p class="section-f">Ostatni pomiar: ${esc(DF.dayY.format(dayT(last.d)))}</p>`;
   b += '<button class="btn btn-tinted" data-a="addMeas">＋ Dodaj pomiary</button>';
   return b;
 }
 
 function workoutHome() {
   let b = installHint() + backupBanner();
-  b += '<button class="btn btn-primary" data-a="start">Rozpocznij pusty trening</button>';
-  if (!S.workouts.length) {
-    b += '<div class="empty"><h3>Twój dziennik siłowy</h3><p>Rozpocznij trening, dodaj ćwiczenia i zapisuj serie. GREG Gym zapamięta wyniki, wyłapie rekordy i narysuje postęp.</p></div>';
-  } else {
+  b += '<button class="btn btn-primary" data-a="start">Rozpocznij trening</button>';
+  b += '<button class="btn btn-tinted" data-a="hrun">Bieg ze Stravy</button>';
+  if (S.workouts.length) {
     const wk = weekStats(), pw = weekStats(-1);
     const prevTxt = pw.n ? `Poprzedni tydzień: ${pw.vol ? fmt(pw.vol, 0) + ' kg · ' : ''}${pw.sets} ${plural(pw.sets, 'seria', 'serie', 'serii')}` : 'Poprzedni tydzień: bez treningu';
     b += `<div class="section-h">Ten tydzień</div><div class="kv"><div class="tile"><div class="k">Treningi</div><div class="v">${wk.n}</div></div><div class="tile"><div class="k">Serie robocze</div><div class="v">${wk.sets}</div></div>
-      <div class="tile wide"><div class="k">Objętość (kg × powtórzenia)</div><div class="v">${fmt(wk.vol, 0)} kg</div><div class="d">${esc(prevTxt)}</div></div>${wk.km || pw.km ? `
+      ${wk.vol || pw.vol || !(wk.km || pw.km) ? `<div class="tile wide"><div class="k">Objętość</div><div class="v">${fmt(wk.vol, 0)} kg</div><div class="d">${esc(prevTxt)}</div></div>` : ''}${wk.km || pw.km ? `
       <div class="tile wide"><div class="k">Bieganie</div><div class="v">${fmt(wk.km, 1)} km</div><div class="d">Poprzedni tydzień: ${pw.km ? fmt(pw.km, 1) + ' km' : 'bez biegania'}</div></div>` : ''}</div>`;
     const gv = groupVolume(wk.ws);
-    if (gv.length) b += `<div class="section-h">Partie w tym tygodniu</div>${groupVolList(gv)}<p class="section-f">Serie robocze bez rozgrzewek, liczone dla głównej partii ćwiczenia.</p>`;
+    if (gv.length) b += `<div class="section-h">Partie w tym tygodniu</div>${groupVolList(gv)}`;
     b += `<div class="section-h">Powtórz trening</div><div class="list">${S.workouts.slice(0, 5).map((w) => `<div class="list-row"><button class="grow" style="text-align:left;min-width:0" data-a="openW" data-id="${w.id}"><div class="t">${esc(wTitle(w))}</div><div class="s">${esc(DF.day.format(w.start))} · ${w.items.length} ${plural(w.items.length, 'ćwiczenie', 'ćwiczenia', 'ćwiczeń')}</div></button><button class="row-btn" data-a="repeat" data-id="${w.id}">Powtórz</button></div>`).join('')}</div>`;
     b += `<p class="section-f">Ostatni trening: ${daysAgoText(S.workouts[0].start)}.</p>`;
   }
@@ -770,8 +768,7 @@ function editorView(w, mode) {
   let b = mode === 'active'
     ? `<div class="timer" id="elapsed" data-start="${w.start}"></div>${typeof voiceFieldHtml === 'function' ? voiceFieldHtml() : ''}` // v1.7: pole dyktowania nad listą ćwiczeń
     : `<p class="subtitle" style="margin-top:6px">${esc(DF.full.format(w.start))}</p>`;
-  b += `<div class="card"><textarea class="note" data-f="wnote" rows="1" placeholder="Notatka do treningu (opcjonalnie)">${esc(w.note || '')}</textarea></div>`;
-  if (!w.items.length) b += '<div class="empty"><h3>Pusty trening</h3><p>Dodaj pierwsze ćwiczenie. Przy każdej serii zobaczysz wynik z poprzedniego razu.</p></div>';
+  b += `<div class="card"><textarea class="note" data-f="wnote" rows="1" placeholder="Notatka">${esc(w.note || '')}</textarea></div>`;
   w.items.forEach((it, i) => { b += itemCard(w, it, i, mode); });
   if (mode === 'active') {
     b += '<button class="btn btn-tinted" data-a="addEx">＋ Dodaj ćwiczenie</button>';
@@ -809,7 +806,7 @@ function itemCard(w, it, i, mode = 'active') {
     : `<input class="sin" data-f="w" ${d} inputmode="decimal" autocomplete="off" value="${fmtIn(s.w)}" placeholder="${ph && ph.w != null ? esc(fmtIn(ph.w)) : ''}" aria-label="${T.cols[0]}, seria ${lab}">`}
       <input class="sin" data-f="${T.in2 || T.f2}" ${d} inputmode="${T.f2 === 'r' ? 'numeric' : 'decimal'}" autocomplete="off" value="${esc(f2In(s, e.type))}" placeholder="${ph ? esc(f2In(ph, e.type)) : ''}" aria-label="${run ? 'Czas biegu (minuty albo min:s)' : T.cols[1]}, seria ${lab}">
       <button class="check" data-a="check" ${d} aria-label="Seria ${lab} zrobiona" aria-pressed="${!!s.done}">✓</button>
-    </div>${run ? `<div class="pace-line" ${d}>${paceText(s)}</div>` : ''}${s.n != null ? `<input class="set-note" data-f="snote" ${d} value="${esc(s.n)}" placeholder="Notatka do serii ${lab}, np. z pasem" autocomplete="off" aria-label="Notatka do serii ${lab}">` : ''}`;
+    </div>${run ? `<div class="pace-line" ${d}>${paceText(s)}</div>` : ''}${s.n != null ? `<input class="set-note" data-f="snote" ${d} value="${esc(s.n)}" placeholder="Notatka" autocomplete="off" aria-label="Notatka do serii ${lab}">` : ''}`;
   }).join('');
   const active = mode === 'active';
   const rs = restSec(it.exId);
@@ -824,7 +821,7 @@ function itemCard(w, it, i, mode = 'active') {
     ${firstSup ? `<div class="sup-label">Superseria ${it.sup}</div>` : ''}
     <header><button class="ex-name" data-a="openEx" data-id="${e.id}">${esc(e.name)}</button>${restBtn}<button class="icon-btn" data-a="itemMenu" data-i="${i}" aria-label="Opcje ćwiczenia">⋯</button></header>
     ${hints}
-    ${it.note != null ? `<input class="ex-note" data-f="inote" data-i="${i}" value="${esc(it.note)}" placeholder="Notatka do ćwiczenia" autocomplete="off">` : ''}
+    ${it.note != null ? `<input class="ex-note" data-f="inote" data-i="${i}" value="${esc(it.note)}" placeholder="Notatka" autocomplete="off">` : ''}
     <div class="sets${run ? ' run' : ''}"><div class="srow head"><span>Seria</span><span>Poprzednio</span><span>${T.cols[0]}</span><span>${T.cols[1]}</span><span>✓</span></div>${rows}</div>
     <button class="add-set" data-a="addSet" data-i="${i}">＋ Dodaj ${e.id === 'run-intervals' ? 'odcinek' : 'serię'}</button>
   </section>`;
@@ -914,7 +911,7 @@ const SHEETS = {
     <label class="field"><span>Nazwa</span><input id="exf-name" value="${esc(s.name)}" placeholder="np. Wyciskanie na suwnicy Smitha" autocomplete="off" enterkeyhint="done"></label>
     <label class="field"><span>Partia mięśni</span><select id="exf-group">${GROUPS.map((g) => `<option${g === s.group ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select></label>
     <label class="field"><span>Rodzaj wyniku</span><select id="exf-type"${used ? ' disabled' : ''}>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}"${k === s.etype ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select></label>
-    <p class="small muted" style="margin:0 4px">${used ? 'Rodzaju nie można zmienić — ćwiczenie ma już zapisane serie.' : 'Masa ciała: powtórzenia + opcjonalne dociążenie (asysta na minusie, np. −20). Czas: wpisz 90 albo 1,30 (= 1 min 30 s).'}</p></div>`;
+    ${used ? '<p class="small muted" style="margin:0 4px">Rodzaj zablokowany — są zapisane serie.</p>' : ''}</div>`;
   },
 
   body: () => {
@@ -934,8 +931,30 @@ const SHEETS = {
     return `<div class="sheet" role="dialog" aria-modal="true" aria-label="Pomiary ciała"><div class="grabber"></div>
     <div class="sheet-head"><button class="nav-btn" data-a="closeSheet" style="justify-self:start">Anuluj</button><h2>Pomiary ciała</h2><button class="nav-btn bold" data-a="measSave" style="justify-self:end">Zapisz</button></div>
     <label class="field"><span>Data</span><input id="ms-date" type="date" value="${sheet.d || todayISO()}" max="${todayISO()}"></label>
-    <p class="small muted" style="margin:0 4px 12px">W centymetrach. Puste pola zostaną pominięte. Szare liczby = ostatni pomiar.</p>
+    <p class="small muted" style="margin:0 4px 12px">Obwody w cm</p>
     <div class="meas-grid">${single}</div>${pairs}</div>`;
+  },
+
+  // v1.10: bieg ze Stravy — Pobierz (Skrót czyta Zdrowie) → Wklej → wybór biegu.
+  hrun: () => {
+    const s = sheet;
+    let b = '';
+    if (!s.runs) {
+      b += `<button class="btn ${s.fetched ? 'btn-gray' : 'btn-primary'}" data-a="hrunFetch">Pobierz ze Zdrowia</button>`;
+      b += `<button class="btn ${s.fetched ? 'btn-primary' : 'btn-tinted'}" data-a="hrunPaste">Wklej</button>`;
+      if (s.manual) b += `<div class="card"><textarea id="hrun-txt" class="note" rows="3" placeholder="Wklej tutaj" autocomplete="off" autocorrect="off" spellcheck="false"></textarea></div><button class="btn btn-tinted" data-a="hrunManual">Gotowe</button>`;
+    } else if (!s.runs.length) {
+      b += '<div class="empty"><p>Brak biegów z ostatnich 14 dni.</p></div>';
+    } else {
+      b += `<div class="list">${s.runs.map((r, k) => {
+        const done = runImported(r), p = paceOf(r);
+        const top = [r.d ? fmtDist(r.d) : '', r.t ? fmtTime(r.t) : '', p ? fmtPace(p) : ''].filter(Boolean).join(' · ');
+        const sub = [`${DF.day.format(r.start)}, ${DF.time.format(r.start)}`, r.src, r.hrAvg ? `♥ ${r.hrAvg}` : ''].filter(Boolean).join(' · ');
+        return `<button class="list-row" data-a="hrunPick" data-k="${k}"${done ? ' disabled aria-disabled="true"' : ''}><div class="grow"><div class="t">${esc(top)}</div><div class="s">${esc(sub)}</div></div>${done ? '<div class="v muted">Zapisany</div>' : CHEV}</button>`;
+      }).join('')}</div>`;
+    }
+    return `<div class="sheet" role="dialog" aria-modal="true" aria-label="Bieg ze Stravy"><div class="grabber"></div>
+    <div class="sheet-head"><button class="nav-btn" data-a="closeSheet" style="justify-self:start">Anuluj</button><h2>Bieg ze Stravy</h2><span></span></div>${b}</div>`;
   },
 
   summary: () => {
@@ -1018,9 +1037,9 @@ function quickBackup() {
   if (!navigator.clipboard || !navigator.clipboard.writeText) { doBackup(); return; }
   navigator.clipboard.writeText(backupJSON()).then(() => {
     S.lastBackup = new Date().toISOString();
-    save(); render(); toast('Dane skopiowane — Skrót zapisze kopię');
+    save(); render();
     setTimeout(() => { location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(SHORTCUT); }, 150);
-  }, () => toast('Nie udało się skopiować danych — użyj „Zapisz plik ręcznie”'));
+  }, () => toast('Nie udało się skopiować — użyj „Zapisz plik”'));
 }
 async function doBackup() {
   const name = `greg-gym-backup-${todayISO()}.json`;
@@ -1047,10 +1066,10 @@ async function restoreFile(f) {
   try {
     o = JSON.parse(await f.text());
     if (o.app !== 'greg-gym' || !o.data || !Array.isArray(o.data.workouts)) throw new Error('format');
-  } catch (e) { alert('To nie jest plik kopii GREG Gym albo plik jest uszkodzony.'); return; }
+  } catch (e) { alert('Nieprawidłowy plik kopii.'); return; }
   const ws = o.data.workouts.filter((w) => w && w.id && Number.isFinite(w.start) && Array.isArray(w.items));
   const when = o.exportedAt ? DF.dayY.format(Date.parse(o.exportedAt)) : 'nieznanej daty';
-  if (!confirm(`Przywrócić kopię z ${when}? (${ws.length} ${plural(ws.length, 'trening', 'treningi', 'treningów')})\n\nObecne dane w aplikacji zostaną zastąpione danymi z kopii.`)) return;
+  if (!confirm(`Przywrócić kopię z ${when} (${ws.length} ${plural(ws.length, 'trening', 'treningi', 'treningów')})?\n\nObecne dane zostaną zastąpione.`)) return;
   S.workouts = ws;
   S.custom = migrateGroups(o.data.custom);
   S.body = Array.isArray(o.data.body) ? o.data.body.filter((x) => x && x.d && Number.isFinite(x.kg)) : [];
@@ -1060,6 +1079,84 @@ async function restoreFile(f) {
   EXMAP = null; sortW(); recomputeAllPRs(); save();
   nav.stacks[nav.tab] = []; render(true);
   toast('Przywrócono dane z kopii');
+}
+
+// ---------- Bieg ze Stravy (v1.10) ----------
+// Strava i Garmin Connect zapisują treningi w Zdrowiu. Skrót „Bieg do GREG Gym” czyta treningi z 14 dni i kopiuje tekst:
+// „GGRUNS1”, potem na każdy trening linia „W;start;koniec;czas;dystans;jednostka;rodzaj;źródło;opis” i linie z tętnem (bpm).
+// Opis = tekst treningu ze Zdrowia (np. „Bieganie, 5,02 km”) — zapas, gdy pole dystansu albo rodzaju przyjdzie puste.
+const RUN_SHORTCUT = 'Bieg do GREG Gym';
+const RUN_RE = /run|bieg|jog|trucht/i;
+const OTHER_RE = /walk|spacer|marsz|cycl|rower|bike|swim|pływ|plyw|hik|wędr|wedr|yoga|joga|strength|siło|silo|trening|training|rowing|wiosł|wiosl|ellipti|orbitr|stair|schod|danc|taniec|tenis|tennis|ball|piłk|pilk/i;
+const cleanNum = (v) => num(String(v ?? '').replace(/[\s  ]/g, ''));
+function toMeters(v, unit) {
+  const n = cleanNum(v);
+  if (!(n > 0)) return null;
+  const u = String(unit || '').trim().toLowerCase();
+  const k = u === 'km' ? 1000 : u === 'm' ? 1 : /^mi/.test(u) ? 1609.344 : u === 'ft' ? 0.3048 : u === 'yd' ? 0.9144 : n < 100 ? 1000 : 1;
+  return Math.round(n * k);
+}
+// Czas ze Zdrowia bywa liczbą (sekundy), „27:30” albo „27 min 30 s” — wybieramy odczyt najbliższy czasowi start–koniec.
+function parseHealthDur(v, elapsed) {
+  const s = String(v ?? '').trim();
+  if (!s) return null;
+  const near = (opts) => (elapsed > 0 ? opts.sort((a, b) => Math.abs(a - elapsed) - Math.abs(b - elapsed))[0] : opts[0]);
+  if (/^\d+(?:[.,]\d+)?$/.test(s)) { const n = cleanNum(s); return near([n, n * 60]); }
+  if (/^\d+(?::\d{1,2}){1,2}$/.test(s)) { const p = s.split(':').map(Number); return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : near([p[0] * 60 + p[1], p[0] * 3600 + p[1] * 60]); }
+  const g = (re) => { const m = s.match(re); return m ? cleanNum(m[1]) : 0; };
+  const t = g(/(\d+(?:[.,]\d+)?)\s*(?:godz|h|hr)/i) * 3600 + g(/(\d+(?:[.,]\d+)?)\s*min/i) * 60 + g(/(\d+(?:[.,]\d+)?)\s*(?:s|sek)\b/i);
+  return t > 0 ? t : null;
+}
+function parseHealthRuns(txt) {
+  const lines = String(txt || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const k = lines.findIndex((l) => /^GGRUNS/.test(l));
+  if (k < 0) return null;
+  const all = [];
+  let cur = null;
+  for (const l of lines.slice(k + 1)) {
+    if (/^W;/.test(l)) {
+      const [, a, b, du, di, un, ty, src, ...rest] = l.split(';');
+      const start = Date.parse(a), end = Date.parse(b), desc = rest.join(';').trim();
+      cur = null;
+      if (!Number.isFinite(start)) continue;
+      const elapsed = end > start ? (end - start) / 1000 : 0;
+      let t = parseHealthDur(du, elapsed);
+      if (!(t > 0) || (elapsed && t > elapsed * 1.1 + 60)) t = elapsed || null;
+      let d = toMeters(di, un);
+      if (!d) { const m = desc.match(/(\d+(?:[.,]\d+)?)\s*(km|mi|m)\b/i); if (m) d = toMeters(m[1], m[2]); }
+      cur = { start, end: end > start ? end : start + (t || 0) * 1000, d, t: t ? Math.round(t) : null, type: (ty || '').trim() || desc, src: (src || '').trim(), hr: [] };
+      all.push(cur);
+    } else if (cur) {
+      const n = cleanNum((l.match(/\d+(?:[.,]\d+)?/) || [])[0]);
+      if (n >= 30 && n <= 240) cur.hr.push(n);
+    }
+  }
+  // Tylko biegi (nieznany rodzaj też), bez pustych; ten sam bieg ze Stravy i z Garmina (start ±2 min) = jeden — z tętnem i dłuższy.
+  const runs = all.filter((r) => (r.d > 0 || r.t > 0) && (RUN_RE.test(r.type) || !OTHER_RE.test(r.type))).sort((a, b) => b.start - a.start);
+  const out = [];
+  for (const r of runs) {
+    const dup = out.find((x) => Math.abs(x.start - r.start) <= 120000);
+    if (!dup) { out.push(r); continue; }
+    if ((r.hr.length > 0) > (dup.hr.length > 0) || ((r.hr.length > 0) === (dup.hr.length > 0) && (r.d || 0) > (dup.d || 0))) out[out.indexOf(dup)] = r;
+  }
+  for (const r of out) if (r.hr.length) { r.hrAvg = Math.round(r.hr.reduce((a, c) => a + c, 0) / r.hr.length); r.hrMax = Math.round(Math.max(...r.hr)); }
+  return out;
+}
+const runImported = (r) => S.workouts.some((w) => Math.abs(w.start - r.start) <= 120000 && w.items.some((it) => itemType(it) === 'run'));
+function importRun(r, exId) {
+  const set = { w: null, d: r.d || null, t: r.t || null };
+  if (r.hrAvg) { set.hr = r.hrAvg; set.hrx = r.hrMax; }
+  const w = { id: uid(), start: r.start, end: Math.max(r.end, r.start + 60000), note: '', items: [{ exId, sets: [set] }] };
+  if (r.src) w.src = r.src;
+  S.workouts.push(w); sortW(); recomputeAllPRs(); save();
+  nav.tab = 'workout'; nav.stacks.workout = [];
+  render(true);
+  openSheet({ type: 'summary', id: w.id });
+}
+function hrunLoad(txt) {
+  const runs = parseHealthRuns(txt);
+  if (!runs) { toast('Brak danych w schowku'); return; }
+  sheet.runs = runs; sheet.manual = false; renderSheet();
 }
 
 // ---------- Timer przerwy (v1.6) ----------
@@ -1204,7 +1301,7 @@ const ACTIONS = {
     openSheet({ type: 'picker', sel: [], q: '' });
   },
   repeat(d) {
-    if (S.active) { toast('Najpierw zakończ albo anuluj bieżący trening'); return; }
+    if (S.active) { toast('Najpierw zakończ bieżący trening'); return; }
     const src = S.workouts.find((w) => w.id === d.id);
     if (!src) return;
     const w = { id: uid(), start: Date.now(), note: '', items: [] };
@@ -1222,7 +1319,7 @@ const ACTIONS = {
     $('#pick-add').textContent = pickLabel();
   },
   pickAdd() {
-    if (!sheet.sel.length) { toast('Zaznacz ćwiczenia do dodania'); return; }
+    if (!sheet.sel.length) { toast('Zaznacz ćwiczenia'); return; }
     const w = curW(), added = sheet.sel.length;
     for (const id of sheet.sel) w.items.push(newItem(id, w));
     closeSheet(); persist(); render();
@@ -1236,7 +1333,7 @@ const ACTIONS = {
     if (!s.done && !setValid(s, type)) {
       const src = prevMatch(prevSets(it.exId, w), it.sets, +d.j) || (+d.j > 0 ? it.sets[+d.j - 1] : null);
       if (src && setValid(src, type)) { for (const f of fieldsOf(type)) if (s[f] == null || (f !== 'w' && !(s[f] > 0))) s[f] = src[f] ?? null; }
-      else { toast('Najpierw wpisz wynik serii'); return; }
+      else { toast('Wpisz wynik serii'); return; }
     }
     s.done = !s.done;
     persist(); render();
@@ -1274,7 +1371,7 @@ const ACTIONS = {
     acts.push({
       label: 'Usuń ćwiczenie', destructive: true,
       run: () => {
-        if (it.sets.some((s) => setValid(s, itemType(it))) && !confirm('Usunąć to ćwiczenie razem z wpisanymi seriami?')) return;
+        if (it.sets.some((s) => setValid(s, itemType(it))) && !confirm('Usunąć ćwiczenie z seriami?')) return;
         w.items.splice(i, 1); normSup(w); redraw();
       },
     });
@@ -1285,7 +1382,7 @@ const ACTIONS = {
     if (!w) return;
     const { w: done, dropped } = cleanWorkout({ ...w, end: Date.now() });
     if (!done.items.length) {
-      if (confirm('Ten trening nie ma żadnej wpisanej serii. Odrzucić go?')) { S.active = null; save(); stopRest(); render(true); }
+      if (confirm('Brak wpisanych serii. Odrzucić trening?')) { S.active = null; save(); stopRest(); render(true); }
       return;
     }
     const msg = dropped ? `Zakończyć trening?\n\n${dropped} ${plural(dropped, 'pusta seria zostanie pominięta', 'puste serie zostaną pominięte', 'pustych serii zostanie pominiętych')}.` : 'Zakończyć trening?';
@@ -1298,7 +1395,7 @@ const ACTIONS = {
     openSheet({ type: 'summary', id: done.id });
   },
   cancelW() {
-    if (!confirm('Anulować trening? Wpisane serie zostaną usunięte.')) return;
+    if (!confirm('Anulować trening? Serie zostaną usunięte.')) return;
     S.active = null; save(); stopRest(); render(true);
   },
 
@@ -1330,14 +1427,14 @@ const ACTIONS = {
   saveEdit() {
     const v = cur();
     const { w: done } = cleanWorkout(v.draft);
-    if (!done.items.length) { alert('Trening musi mieć co najmniej jedną serię. Jeśli chcesz go usunąć, użyj „Usuń trening”.'); return; }
+    if (!done.items.length) { alert('Trening musi mieć co najmniej jedną serię.'); return; }
     const k = S.workouts.findIndex((x) => x.id === done.id);
     if (k >= 0) S.workouts[k] = done;
     sortW(); recomputeAllPRs(); save();
     back(); toast('Zapisano zmiany');
   },
   delW(d) {
-    if (!confirm('Usunąć ten trening? Nie da się tego cofnąć (chyba że masz kopię zapasową).')) return;
+    if (!confirm('Usunąć trening? Tego nie można cofnąć.')) return;
     S.workouts = S.workouts.filter((w) => w.id !== d.id);
     recomputeAllPRs(); save(); back();
     toast('Trening usunięty');
@@ -1370,16 +1467,37 @@ const ACTIONS = {
     else { closeSheet(); render(); toast('Zapisano ćwiczenie'); }
   },
   delEx(d) {
-    if (isUsed(d.id)) { alert('Tego ćwiczenia nie da się usunąć, bo ma zapisane serie w historii.'); return; }
-    if (!confirm('Usunąć to ćwiczenie z listy?')) return;
+    if (isUsed(d.id)) { alert('Ćwiczenie ma zapisane serie — nie można go usunąć.'); return; }
+    if (!confirm('Usunąć ćwiczenie?')) return;
     S.custom = S.custom.filter((e) => e.id !== d.id);
     EXMAP = null; save(); back();
+  },
+
+  // v1.10: bieg ze Stravy (przez Zdrowie i Skrót).
+  hrun() { openSheet({ type: 'hrun' }); },
+  hrunFetch() {
+    sheet.fetched = true; renderSheet();
+    location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(RUN_SHORTCUT);
+  },
+  hrunPaste() {
+    // readText od razu w obsłudze dotknięcia (wymóg iPhone'a); bez dostępu → pole do ręcznego wklejenia.
+    if (!navigator.clipboard || !navigator.clipboard.readText) { sheet.manual = true; renderSheet(); return; }
+    navigator.clipboard.readText().then(hrunLoad, () => { sheet.manual = true; renderSheet(); });
+  },
+  hrunManual() { const el = $('#hrun-txt'); hrunLoad(el ? el.value : ''); },
+  hrunPick(d) {
+    const r = sheet.runs && sheet.runs[+d.k];
+    if (!r || runImported(r)) return;
+    actionSheet(`${r.d ? fmtDist(r.d) : fmtTime(r.t)} · ${DF.day.format(r.start)}`, [
+      { label: 'Bieg', run: () => importRun(r, 'outdoor-run') },
+      { label: 'Bieżnia', run: () => importRun(r, 'treadmill') },
+    ]);
   },
 
   addBody() { openSheet({ type: 'body' }); const el = $('#bw-kg'); if (el) el.focus(); },
   bodySave() {
     const kg = num($('#bw-kg').value), d = $('#bw-date').value || todayISO();
-    if (!(kg > 20 && kg < 400)) { toast('Wpisz wagę w kilogramach, np. 82,5'); return; }
+    if (!(kg > 20 && kg < 400)) { toast('Wpisz wagę w kg'); return; }
     S.body = S.body.filter((x) => x.d !== d);
     S.body.push({ d, kg: Math.round(kg * 10) / 10 });
     S.body.sort((a, c) => a.d.localeCompare(c.d));
@@ -1398,11 +1516,11 @@ const ACTIONS = {
       const raw = $('#ms-' + k).value.trim();
       if (!raw) continue;
       const v = num(raw);
-      if (!(v >= 10 && v <= 300)) { toast('Wpisz obwód w centymetrach, np. 84,5'); $('#ms-' + k).focus(); return; }
+      if (!(v >= 10 && v <= 300)) { toast('Wpisz obwód w cm'); $('#ms-' + k).focus(); return; }
       r[k] = Math.round(v * 10) / 10;
     }
     const editing = sheet.d;
-    if (Object.keys(r).length < 2 && !editing) { toast('Wpisz co najmniej jeden pomiar'); return; }
+    if (Object.keys(r).length < 2 && !editing) { toast('Wpisz pomiar'); return; }
     // Edycja zastępuje wpis z tego dnia; nowy wpis dopisuje pola do wpisu z tej samej daty.
     const old = S.meas.find((x) => x.d === d);
     S.meas = S.meas.filter((x) => x.d !== d && x.d !== editing);
@@ -1414,7 +1532,7 @@ const ACTIONS = {
   measMenu(d) {
     actionSheet(DF.dayY.format(dayT(d.d)), [
       { label: 'Edytuj pomiary z tego dnia', run: () => openSheet({ type: 'meas', d: d.d }) },
-      { label: 'Usuń pomiary z tego dnia', destructive: true, run: () => { if (!confirm('Usunąć wszystkie pomiary z tego dnia?')) return; S.meas = S.meas.filter((x) => x.d !== d.d); save(); render(); } },
+      { label: 'Usuń pomiary z tego dnia', destructive: true, run: () => { if (!confirm('Usunąć pomiary z tego dnia?')) return; S.meas = S.meas.filter((x) => x.d !== d.d); save(); render(); } },
     ]);
   },
 

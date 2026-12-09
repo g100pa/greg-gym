@@ -198,12 +198,12 @@ const voiceComplete = (res) => res.length > 0 && res.every((it) => it.ex && !it.
 
 // ---------- Pole „Powiedz albo wpisz” na ekranie treningu ----------
 let voiceTimer = null, voiceUndo = null, voiceBusy = false;
-const VOICE_HINT = 'Zapiszę sam, gdy zrozumiem całe polecenie.';
+const VOICE_HINT = '';
 
 function voiceFieldHtml() {
   const txt = ui.vtext || '';
   return `<div class="card voice-card"><textarea id="voice-text" class="note voice-field" data-f="voice" rows="1"
-    placeholder="🎤 Powiedz albo wpisz, co zrobiłeś — np. przysiad 100 kg 5 razy" enterkeyhint="done"
+    placeholder="🎤 Np. przysiad 100 kg 5 razy" enterkeyhint="done"
     autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Powiedz albo wpisz, co zrobiłeś">${esc(txt)}</textarea>
     <div id="voice-out"${txt ? '' : ' class="hidden"'}><div id="voice-preview">${txt ? voicePreviewHtml(parseVoice(txt)) : ''}</div>
     <p class="small muted" id="voice-hint">${VOICE_HINT}</p></div></div>`;
@@ -212,10 +212,10 @@ function voiceFieldHtml() {
 function voicePreviewHtml(res) {
   if (!res.length) return '';
   return `<div class="list voice-list">${res.map((it) => {
-    if (!it.ex) return `<div class="list-row"><span aria-hidden="true">❓</span><div class="grow"><div class="t">Nie rozpoznałem ćwiczenia</div><div class="s">„${esc(it.unknown)}” — powiedz pełniej albo dodaj je w Ćwiczeniach</div></div></div>`;
+    if (!it.ex) return `<div class="list-row"><span aria-hidden="true">❓</span><div class="grow"><div class="t">Nieznane ćwiczenie</div><div class="s">„${esc(it.unknown)}”</div></div></div>`;
     const n = it.sets.length;
     const what = it.missing.length
-      ? `Brakuje ${it.missing.join(' i ')} — dopowiedz`
+      ? `Brakuje: ${it.missing.join(', ')}`
       : `${n > 1 ? `${n} ${it.ex.type === 'run' ? plural(n, 'odcinek', 'odcinki', 'odcinków') : plural(n, 'seria', 'serie', 'serii')}: ` : ''}${esc(setLong(it.sets[0], it.ex.type))}${it.sets[0].warm ? ' · rozgrzewka' : ''}`;
     return `<div class="list-row"><span aria-hidden="true">${it.missing.length ? '⚠️' : '✅'}</span><div class="grow"><div class="t">${esc(it.ex.name)}</div><div class="s">${what}</div></div></div>`;
   }).join('')}</div>`;
@@ -229,10 +229,10 @@ function voiceUpdate(auto = true) {
   const hint = $('#voice-hint');
   clearTimeout(voiceTimer);
   if (ok && auto) {
-    if (hint) hint.textContent = '✅ Rozumiem — zapisuję za chwilę…';
+    if (hint) hint.textContent = 'Zapisuję…';
     voiceTimer = setTimeout(voiceApply, 2200);
   } else if (hint) {
-    hint.textContent = ok ? 'Dotknij „Gotowe” na klawiaturze, żeby zapisać.' : res.length ? 'Dopowiedz brakujące dane albo popraw tekst.' : VOICE_HINT;
+    hint.textContent = ok ? 'Gotowe — zapisz' : VOICE_HINT;
   }
 }
 // Najpierw kończymy dyktowanie (chowamy klawiaturę), dopiero po chwili zapisujemy i odświeżamy ekran.
@@ -240,7 +240,7 @@ function voiceApply() {
   clearTimeout(voiceTimer);
   if (voiceBusy) return;
   const res = ui.vres;
-  if (!res || !voiceComplete(res)) { if ((ui.vtext || '').trim()) toast('Jeszcze nie rozumiem całego polecenia'); return; }
+  if (!res || !voiceComplete(res)) { if ((ui.vtext || '').trim()) toast('Niepełne polecenie'); return; }
   voiceBusy = true;
   const ta = $('#voice-text'); if (ta) { ta.readOnly = true; ta.blur(); }
   const hint = $('#voice-hint'); if (hint) hint.textContent = '✅ Zapisuję…';
@@ -272,7 +272,7 @@ function voiceCommit(res) {
 
 Object.assign(ACTIONS, {
   voiceUndo() {
-    S.active = voiceUndo; voiceUndo = null; save(); render(); toast('Cofnięto zapis z dyktowania');
+    S.active = voiceUndo; voiceUndo = null; save(); render(); toast('Cofnięto');
   },
 });
 

@@ -156,7 +156,7 @@ function body3dCard(rs) {
   const sr = Object.keys(RECOVERY_H).map((g) => `<button data-a="group" data-g="${esc(g)}">${esc(g)}: ${ST[rs[g].st].label}</button>`).join('');
   // Wiersz pod sylwetką na nazwę partii (v1.5): stała wysokość — nic nie zasłania modelu i nic nie skacze.
   return `<div class="card b3-card"><div id="b3-slot" class="b3-slot" aria-hidden="true"></div>
-    <div id="b3-info" class="b3-info" aria-live="polite"><span class="b3-hint">Dotknij mięśnia, żeby zobaczyć jego stan</span></div>
+    <div id="b3-info" class="b3-info" aria-live="polite"><span class="b3-hint">Dotknij mięśnia</span></div>
     <div class="seg b3-seg">${turn}</div>${legend()}<div class="sr-only">${sr}</div></div>`;
 }
 
@@ -168,7 +168,7 @@ function neglectedList() {
   const never = rows.filter((r) => !r.t).map((r) => r.g);
   let b = '<div class="section-h">Najdłużej nietrenowane</div>';
   if (done.length) b += `<div class="list">${done.map((r) => `<button class="list-row" data-a="group" data-g="${esc(r.g)}"><div class="grow"><div class="t">${esc(r.g)}</div></div><div class="v">${esc(daysAgoText(r.t))}</div>${CHEV}</button>`).join('')}</div>`;
-  if (never.length) b += `<p class="section-f">Jeszcze bez treningu: ${never.map(esc).join(', ')}.</p>`;
+  if (never.length) b += `<p class="section-f">Bez treningu: ${never.map(esc).join(', ')}</p>`;
   return b;
 }
 
@@ -178,7 +178,7 @@ VIEWS.body = () => {
   let b = '';
   if (S.active) {
     const n = S.active.items.reduce((a, it) => a + it.sets.filter((s) => setValid(s, itemType(it))).length, 0);
-    b += `<button class="banner info" style="width:100%;text-align:left;align-items:center" data-a="goWorkout"><div class="grow"><b>Trwa trening</b>${n} ${plural(n, 'seria zapisana', 'serie zapisane', 'serii zapisanych')} · dotknij, aby wrócić</div>${CHEV}</button>`;
+    b += `<button class="banner info" style="width:100%;text-align:left;align-items:center" data-a="goWorkout"><div class="grow"><b>Trwa trening</b>${n} ${plural(n, 'seria', 'serie', 'serii')}</div>${CHEV}</button>`;
   }
   b += installHint() + backupBanner();
   const use3d = typeof Body3D !== 'undefined' && Body3D.ok();
@@ -188,7 +188,6 @@ VIEWS.body = () => {
   // v1.7: bez przycisku mikrofonu — dyktuje się w polu na górze ekranu treningu.
   b += S.active ? '<button class="btn btn-tinted" data-a="tab" data-tab="workout">Wróć do treningu</button>' : '<button class="btn btn-primary" data-a="startFromBody">Rozpocznij trening</button>';
   b += neglectedList();
-  b += '<p class="section-f">' + (use3d ? 'Przeciągnij palcem, żeby obrócić sylwetkę, a dwoma palcami ją przybliżysz (dwa stuknięcia — powrót). Dotknij mięśnia — pod sylwetką pojawi się nazwa partii i jej stan; dotknij jej, żeby zobaczyć ćwiczenia i rekordy.' : 'Dotknij partii mięśni, żeby zobaczyć jej ćwiczenia i rekordy.') + ' W trakcie treningu możesz też powiedzieć, co zrobiłeś — pole na górze ekranu treningu (🎤 na klawiaturze).</p>';
   return { title: 'Ciało', large: true, body: b, after: use3d ? () => Body3D.mount($('#b3-slot'), rs) : null };
 };
 
@@ -203,6 +202,44 @@ function bestText(e) {
   return '';
 }
 
+// v1.11: wykres partii (prośba Grega) — tygodniowo: serie robocze, objętość (kg × powt.), km; partia = główna partia ćwiczenia
+// (jak „Partie w tym tygodniu”). Tygodnie bez treningu = 0, od pierwszego treningu partii, najwyżej rok wstecz.
+const GCHART = [['sets', 'Serie', 'reps'], ['vol', 'Objętość', 'kg'], ['km', 'Kilometry', 'dist']];
+const mondayOf = (t) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).getTime(); };
+function groupWeekly(g) {
+  const W = {};
+  for (const w of S.workouts) {
+    for (const it of w.items) {
+      const e = exById(it.exId);
+      if (e.group !== g) continue;
+      for (const s of it.sets) {
+        if (s.warm || !setValid(s, e.type)) continue;
+        const x = W[mondayOf(w.start)] || (W[mondayOf(w.start)] = { sets: 0, vol: 0, km: 0 });
+        x.sets++;
+        if (e.type === 'wr') x.vol += (s.w || 0) * s.r;
+        if (e.type === 'run' && s.d > 0) x.km += s.d; // metry
+      }
+    }
+  }
+  const keys = Object.keys(W).map(Number);
+  if (!keys.length) return [];
+  const now = mondayOf(Date.now()), d = new Date(Math.min(...keys)), yearAgo = new Date(now);
+  yearAgo.setDate(yearAgo.getDate() - 51 * 7);
+  if (d < yearAgo) d.setTime(yearAgo.getTime());
+  const out = [];
+  for (; d.getTime() <= now; d.setDate(d.getDate() + 7)) out.push({ t: d.getTime(), ...(W[d.getTime()] || { sets: 0, vol: 0, km: 0 }) });
+  return out;
+}
+function groupChartCard(g) {
+  const wk = groupWeekly(g);
+  if (!wk.length) return '';
+  const defs = GCHART.filter(([k]) => k === 'sets' || wk.some((x) => x[k] > 0));
+  if (defs.length > 1 && defs[defs.length - 1][0] === 'km' && !defs.some((x) => x[0] === 'vol')) defs.unshift(defs.pop()); // bieg: najpierw km
+  const m = defs.find((x) => x[0] === ui.metric['g-' + g]) || defs[0];
+  const seg = defs.length > 1 ? `<div class="seg" role="tablist">${defs.map((x) => `<button class="${x === m ? 'on' : ''}" role="tab" aria-selected="${x === m}" data-a="metric" data-id="g-${esc(g)}" data-k="${x[0]}">${x[1]}</button>`).join('')}</div>` : '';
+  return `<div class="section-h">Tygodniowo</div><div class="card">${seg}${chart(wk.map((x) => ({ t: x.t, v: x[m[0]] })), m[2], 'Najwięcej')}</div>`;
+}
+
 VIEWS.group = (v) => {
   const g = v.g;
   let b = '';
@@ -210,21 +247,21 @@ VIEWS.group = (v) => {
     const r = recoveryStatus()[g];
     const last = lastTrained(g);
     const detail = r.st === 'green'
-      ? (r.light ? 'Ostatnio tylko lekko obciążone (np. jako mięśnie pomocnicze) — możesz trenować.'
-        : last ? `Ostatnio trenowane ${daysAgoText(last)}.` : 'Brak treningów tej partii w historii.')
+      ? (r.light ? 'Ostatnio lekko obciążone.'
+        : last ? `Ostatnio trenowane ${daysAgoText(last)}.` : 'Brak treningów.')
       : `Gotowe za ok. ${hoursText(r.readyAt - Date.now())} (${DF_DAYTIME.format(r.readyAt)}).`;
     const wk = groupVolume(weekStats().ws).find((x) => x.g === g);
     const week = wk ? `<div class="small muted">Ten tydzień: ${wk.sets} ${plural(wk.sets, 'seria', 'serie', 'serii')}${wk.vol ? ` · ${fmt(wk.vol, 0)} kg` : ''}</div>` : '';
     b += `<div class="card status-card"><span class="st-dot" style="background:${ST[r.st].color}"></span><div><b>${ST[r.st].label}</b><div class="small muted">${detail}</div>${week}</div></div>`;
-    b += '<p class="section-f" style="margin:-4px 4px 4px">Szacunek z liczby i ciężkości serii (także gdy partia pracuje pomocniczo) i czasu od treningu — nie diagnoza. Ból albo kontuzja → odpocznij i skonsultuj się z lekarzem.</p>';
+    b += '<p class="section-f" style="margin:-4px 4px 4px">Szacunek, nie diagnoza.</p>';
   }
+  b += groupChartCard(g);
   const counts = usageCounts();
   const all = [...exMap().values()].filter((e) => e.group === g);
   const used = all.filter((e) => counts[e.id]).sort((a, c) => counts[c.id] - counts[a.id]);
   const rest = all.filter((e) => !counts[e.id]).sort((a, c) => a.name.localeCompare(c.name, 'pl'));
   const row = (e) => `<button class="list-row" data-a="openEx" data-id="${e.id}"><div class="grow"><div class="t">${esc(e.name)}</div><div class="s">${esc(bestText(e) || TYPES[e.type].label)}</div></div>${CHEV}</button>`;
-  if (used.length) b += `<div class="section-h">Twoje ćwiczenia i rekordy</div><div class="list">${used.map(row).join('')}</div>`;
-  else b += '<div class="empty" style="padding:20px"><p>Nie masz jeszcze wyników w tej partii.</p></div>';
+  if (used.length) b += `<div class="section-h">Twoje ćwiczenia</div><div class="list">${used.map(row).join('')}</div>`;
   if (rest.length) b += `<div class="section-h">${used.length ? 'Pozostałe ćwiczenia' : 'Ćwiczenia'}</div><div class="list">${rest.map(row).join('')}</div>`;
   return { title: g, large: true, body: b };
 };
