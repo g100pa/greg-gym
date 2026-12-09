@@ -314,3 +314,10 @@ h1, h2, h3, p { margin: 0; }
 body.has-rest .main { padding-bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 96px); }
 body.has-rest .toast { bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 86px); }
 @media (prefers-reduced-motion: reduce) { .rest.done { animation: none; } .rest-bar i { transition: none; } }
+
+/* v1.9: pomiary ciała — formularz */
+.meas-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
+.lr { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lr label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lr i { font-style: normal; font-size: 15px; font-weight: 600; color: var(--label-2); width: 14px; flex: none; text-align: center; }
+.lr input { min-width: 0; }

@@ -2,7 +2,7 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -87,14 +87,19 @@ function dur(ms) {
 }
 
 // v1.6: mikrofon w treści i w pasku nawigacji zamiast pływającego przycisku (nie zasłania ✓ ani timera przerwy).
+// v1.9: pomiary ciała w cm. Ramię, przedramię, udo, łydka — lewa (L) i prawa (R) strona osobno (wybór Grega).
+const MEAS = [['waist', 'Talia'], ['chest', 'Klatka'], ['shoulders', 'Barki'], ['hips', 'Biodra'], ['arm', 'Ramię', 1], ['fore', 'Przedramię', 1], ['thigh', 'Udo', 1], ['calf', 'Łydka', 1]];
+const MEAS_KEYS = MEAS.flatMap(([k, , lr]) => (lr ? [k + 'L', k + 'R'] : [k]));
+const measDef = (k) => MEAS.find((m) => m[0] === k);
+const SHORTCUT = 'GREG Gym kopia'; // v1.9: Skrót Apple, który zapisuje kopię w folderze data (ściąga: docs/backup-shortcut.md)
 const CHEV = '<svg class="chev" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5"/></svg>';
 
 // ---------- Dane ----------
-function blank() { return { format: 1, workouts: [], custom: [], body: [], rest: {}, active: null, lastBackup: null }; }
+function blank() { return { format: 1, workouts: [], custom: [], body: [], meas: [], rest: {}, active: null, lastBackup: null }; }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (s && s.format === 1) { const o = Object.assign(blank(), s); o.custom = migrateGroups(o.custom); o.rest = cleanRest(o.rest); return o; }
+    if (s && s.format === 1) { const o = Object.assign(blank(), s); o.custom = migrateGroups(o.custom); o.rest = cleanRest(o.rest); o.meas = cleanMeas(o.meas); return o; }
   } catch (e) { /* uszkodzone dane — start od zera, kopia ratuje */ }
   return blank();
 }
@@ -103,6 +108,23 @@ function cleanRest(o) {
   const out = {};
   if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (Number.isFinite(v) && v >= 0 && v <= 900) out[k] = Math.round(v);
   return out;
+}
+function cleanMeas(list) {
+  const out = [];
+  for (const x of Array.isArray(list) ? list : []) {
+    if (!x || !/^\d{4}-\d{2}-\d{2}$/.test(x.d)) continue;
+    const r = { d: x.d };
+    for (const k of MEAS_KEYS) if (Number.isFinite(x[k]) && x[k] >= 10 && x[k] <= 300) r[k] = x[k];
+    if (Object.keys(r).length > 1) out.push(r);
+  }
+  return out.sort((a, c) => a.d.localeCompare(c.d));
+}
+// Wartości jednego pomiaru w czasie: [{ d, v }] od najstarszego.
+const measSeries = (k) => S.meas.filter((x) => x[k] != null).map((x) => ({ d: x.d, v: x[k] }));
+function measDiff(arr) {
+  if (arr.length < 2) return '';
+  const df = arr[arr.length - 1].v - arr[arr.length - 2].v;
+  return Math.abs(df) < 0.05 ? '' : `${df > 0 ? '+' : '−'}${fmt(Math.abs(df), 1)}`;
 }
 // v1.3: 8 partii → 15. Własne ćwiczenia ze starą partią (Plecy, Barki, Nogi) dostają najbliższą nową — można ją zmienić w edycji.
 function migrateGroups(list) {
@@ -199,6 +221,7 @@ function fmtVal(v, unit, s, type) {
   if (v == null) return '—';
   switch (unit) {
     case 'kg': return `${fmt(v, 1)} kg`;
+    case 'cm': return `${fmt(v, 1)} cm`;
     case 'reps': return fmt(v, 0);
     case 'time': return fmtTime(v);
     case 'm': return `${fmt(v, 0)} m`;
@@ -529,7 +552,7 @@ function installHint() {
 function backupBanner() {
   if (!backupDue()) return '';
   const when = S.lastBackup ? `Ostatnia kopia: ${daysAgoText(Date.parse(S.lastBackup))}.` : 'Nie ma jeszcze żadnej kopii.';
-  return `<div class="banner"><div class="grow"><b>Czas na kopię zapasową</b>${when} Zapisz plik w iCloud Drive, żeby nic nie zginęło.</div><button class="row-btn" data-a="backup">Zrób kopię</button></div>`;
+  return `<div class="banner"><div class="grow"><b>Czas na kopię zapasową</b>${when} Zapisz plik w iCloud Drive, żeby nic nie zginęło.</div><button class="row-btn" data-a="quickBackup">Zrób kopię</button></div>`;
 }
 
 // ---------- Kalendarz treningów (karta Historia) ----------
@@ -641,6 +664,24 @@ const VIEWS = {
     return { title: e.name, large: true, body: b };
   },
 
+  meas(v) {
+    const def = measDef(v.k) || MEAS[0], [k, label, lr] = def;
+    const side = lr ? (ui.metric['meas-' + k] || 'L') : '';
+    const key = k + side, arr = measSeries(key);
+    let b = '';
+    if (lr) b += `<div class="seg" role="tablist">${[['L', 'Lewa'], ['R', 'Prawa']].map(([s, t]) => `<button class="${s === side ? 'on' : ''}" role="tab" aria-selected="${s === side}" data-a="measSide" data-k="${k}" data-s="${s}">${t}</button>`).join('')}</div>`;
+    if (!arr.length) b += '<div class="empty"><h3>Brak pomiarów</h3><p>Dodaj pomiar tej strony — wykres pojawi się tutaj.</p></div>';
+    else {
+      b += `<div class="card">${chart(arr.map((x) => ({ t: dayT(x.d), v: x.v })), 'cm', 'Najwięcej')}</div>`;
+      b += `<div class="section-h">Historia</div><div class="list">${arr.slice().reverse().map((x, i, a) => {
+        const p = a[i + 1], df = p ? x.v - p.v : 0;
+        return `<button class="list-row" data-a="measMenu" data-d="${x.d}"><div class="grow">${esc(DF.dayY.format(dayT(x.d)))}</div>${p && Math.abs(df) >= 0.05 ? `<div class="muted small">${df > 0 ? '+' : '−'}${fmt(Math.abs(df), 1)}</div>` : ''}<div class="v">${fmt(x.v, 1)} cm</div></button>`;
+      }).join('')}</div>`;
+    }
+    b += '<button class="btn btn-tinted" data-a="addMeas">＋ Dodaj pomiary</button>';
+    return { title: label, large: true, body: b, backLabel: 'Profil' };
+  },
+
   me() {
     let b = backupBanner();
     const bw = [...S.body].sort((a, c) => a.d.localeCompare(c.d));
@@ -657,10 +698,13 @@ const VIEWS = {
     b += '<button class="btn btn-tinted" data-a="addBody">＋ Dodaj pomiar</button></div>';
     if (bw.length) b += `<div class="list">${bw.slice(-5).reverse().map((x) => `<button class="list-row" data-a="bodyMenu" data-d="${x.d}"><div class="grow">${esc(DF.dayY.format(dayT(x.d)))}</div><div class="v">${fmt(x.kg, 1)} kg</div></button>`).join('')}</div>`;
 
+    b += measSection();
+
     b += `<div class="section-h">Kopia zapasowa</div><div class="card"><p>${S.lastBackup ? `Ostatnia kopia: <b>${esc(DF.dayY.format(Date.parse(S.lastBackup)))}</b> (${daysAgoText(Date.parse(S.lastBackup))})` : 'Nie zrobiono jeszcze kopii zapasowej.'}</p>
-      <button class="btn btn-primary" data-a="backup">Zrób kopię zapasową</button>
+      <button class="btn btn-primary" data-a="quickBackup">Kopia jednym stuknięciem</button>
+      <button class="btn btn-gray" data-a="backup">Zapisz plik ręcznie</button>
       <button class="btn btn-gray" data-a="restore">Przywróć z kopii</button></div>
-      <p class="section-f">Zapisz plik w: Pliki → iCloud Drive → 789 → tech → projects → greg-gym → data. GREG Pro podsumuje z niego Twój tydzień.</p>`;
+      <p class="section-f">Jednym stuknięciem: Skrót „${SHORTCUT}” zapisze plik od razu w folderze data (ustaw go raz). Ręcznie: Pliki → iCloud Drive → 789 → tech → projects → greg-gym → data. GREG Pro podsumuje z kopii Twój tydzień.</p>`;
 
     const totalSets = S.workouts.reduce((a, w) => a + wStats(w).sets, 0);
     b += `<div class="section-h">Statystyki</div><div class="list">
@@ -676,6 +720,32 @@ const VIEWS = {
     return { title: 'Profil', large: true, body: b };
   },
 };
+
+// ---------- Pomiary ciała (v1.9) ----------
+function measValText(k, lr) {
+  // Pod nazwą: zmiana od poprzedniego pomiaru (dla par też, która strona). Po prawej krótko, żeby wiersz się mieścił.
+  if (!lr) { const a = measSeries(k); return a.length ? { v: `${fmt(a[a.length - 1].v, 1)} cm`, df: measDiff(a) && `${measDiff(a)} cm` } : null; }
+  const L = measSeries(k + 'L'), R = measSeries(k + 'R');
+  if (!L.length && !R.length) return null;
+  const val = (a) => (a.length ? fmt(a[a.length - 1].v, 1) : '—');
+  const dfs = [measDiff(L) && `L ${measDiff(L)}`, measDiff(R) && `P ${measDiff(R)}`].filter(Boolean).join(' · ');
+  return { v: `${val(L)} / ${val(R)} cm`, df: `lewa / prawa${dfs ? ` · ${dfs} cm` : ''}` };
+}
+function measSection() {
+  let b = '<div class="section-h">Pomiary ciała</div>';
+  if (!S.meas.length) {
+    return b + '<div class="card"><p class="muted">Obwody w centymetrach: talia, klatka, barki, biodra, ramię, przedramię, udo, łydka. Mierz zawsze w tych samych miejscach, najlepiej rano.</p><button class="btn btn-tinted" data-a="addMeas">＋ Dodaj pomiary</button></div>';
+  }
+  const last = S.meas[S.meas.length - 1];
+  b += `<div class="list">${MEAS.map(([k, label, lr]) => {
+    const t = measValText(k, lr);
+    if (!t) return '';
+    return `<button class="list-row" data-a="openMeas" data-k="${k}"><div class="grow"><div class="t">${esc(label)}</div>${t.df ? `<div class="s">${esc(t.df)}</div>` : ''}</div><div class="v">${esc(t.v)}</div>${CHEV}</button>`;
+  }).join('')}</div>`;
+  b += `<p class="section-f">Ostatni pomiar: ${esc(DF.dayY.format(dayT(last.d)))}. Pod nazwą zmiana od poprzedniego razu. Dotknij pomiaru — wykres i historia.</p>`;
+  b += '<button class="btn btn-tinted" data-a="addMeas">＋ Dodaj pomiary</button>';
+  return b;
+}
 
 function workoutHome() {
   let b = installHint() + backupBanner();
@@ -855,6 +925,19 @@ const SHEETS = {
     <label class="field"><span>Data</span><input id="bw-date" type="date" value="${todayISO()}" max="${todayISO()}"></label></div>`;
   },
 
+  meas: () => {
+    const cur = sheet.d ? S.meas.find((x) => x.d === sheet.d) || {} : {};
+    const last = (k) => { const a = measSeries(k); return a.length ? fmtIn(a[a.length - 1].v) : ''; };
+    const inp = (k, aria) => `<input id="ms-${k}" inputmode="decimal" autocomplete="off" value="${cur[k] != null ? esc(fmtIn(cur[k])) : ''}" placeholder="${esc(last(k))}" aria-label="${esc(aria)} (cm)">`;
+    const single = MEAS.filter((m) => !m[2]).map(([k, l]) => `<label class="field"><span>${l}</span>${inp(k, l)}</label>`).join('');
+    const pairs = MEAS.filter((m) => m[2]).map(([k, l]) => `<div class="field"><span>${l}</span><div class="lr"><label><i>L</i>${inp(k + 'L', l + ' lewa')}</label><label><i>P</i>${inp(k + 'R', l + ' prawa')}</label></div></div>`).join('');
+    return `<div class="sheet" role="dialog" aria-modal="true" aria-label="Pomiary ciała"><div class="grabber"></div>
+    <div class="sheet-head"><button class="nav-btn" data-a="closeSheet" style="justify-self:start">Anuluj</button><h2>Pomiary ciała</h2><button class="nav-btn bold" data-a="measSave" style="justify-self:end">Zapisz</button></div>
+    <label class="field"><span>Data</span><input id="ms-date" type="date" value="${sheet.d || todayISO()}" max="${todayISO()}"></label>
+    <p class="small muted" style="margin:0 4px 12px">W centymetrach. Puste pola zostaną pominięte. Szare liczby = ostatni pomiar.</p>
+    <div class="meas-grid">${single}</div>${pairs}</div>`;
+  },
+
   summary: () => {
     const w = S.workouts.find((x) => x.id === sheet.id);
     if (!w) return '';
@@ -928,9 +1011,20 @@ function moveItem(w, i, dir) {
 }
 
 // ---------- Kopia zapasowa ----------
+const backupJSON = () => JSON.stringify({ app: 'greg-gym', format: 1, version: VERSION, exportedAt: new Date().toISOString(), data: { workouts: S.workouts, custom: S.custom, body: S.body, meas: S.meas, rest: S.rest } }, null, 1);
+// v1.9: kopia jednym stuknięciem — dane do schowka, potem Skrót „GREG Gym kopia” zapisuje plik w folderze data.
+// Schowek musi być zapisany od razu w obsłudze dotknięcia (wymóg iPhone'a), dlatego bez await przed writeText.
+function quickBackup() {
+  if (!navigator.clipboard || !navigator.clipboard.writeText) { doBackup(); return; }
+  navigator.clipboard.writeText(backupJSON()).then(() => {
+    S.lastBackup = new Date().toISOString();
+    save(); render(); toast('Dane skopiowane — Skrót zapisze kopię');
+    setTimeout(() => { location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(SHORTCUT); }, 150);
+  }, () => toast('Nie udało się skopiować danych — użyj „Zapisz plik ręcznie”'));
+}
 async function doBackup() {
   const name = `greg-gym-backup-${todayISO()}.json`;
-  const json = JSON.stringify({ app: 'greg-gym', format: 1, version: VERSION, exportedAt: new Date().toISOString(), data: { workouts: S.workouts, custom: S.custom, body: S.body, rest: S.rest } }, null, 1);
+  const json = backupJSON();
   const file = new File([json], name, { type: 'application/json' });
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -961,6 +1055,7 @@ async function restoreFile(f) {
   S.custom = migrateGroups(o.data.custom);
   S.body = Array.isArray(o.data.body) ? o.data.body.filter((x) => x && x.d && Number.isFinite(x.kg)) : [];
   if (o.data.rest && typeof o.data.rest === 'object') S.rest = cleanRest(o.data.rest);
+  if (Array.isArray(o.data.meas)) S.meas = cleanMeas(o.data.meas); // kopie sprzed v1.9 nie mają pomiarów — zostają obecne
   S.lastBackup = o.exportedAt || null;
   EXMAP = null; sortW(); recomputeAllPRs(); save();
   nav.stacks[nav.tab] = []; render(true);
@@ -1294,6 +1389,36 @@ const ACTIONS = {
     actionSheet(DF.dayY.format(dayT(d.d)), [{ label: 'Usuń pomiar', destructive: true, run: () => { S.body = S.body.filter((x) => x.d !== d.d); save(); render(); } }]);
   },
 
+  addMeas() { openSheet({ type: 'meas' }); },
+  openMeas(d) { push({ view: 'meas', k: d.k }); },
+  measSide(d) { ui.metric['meas-' + d.k] = d.s; render(); },
+  measSave() {
+    const d = $('#ms-date').value || todayISO(), r = { d };
+    for (const k of MEAS_KEYS) {
+      const raw = $('#ms-' + k).value.trim();
+      if (!raw) continue;
+      const v = num(raw);
+      if (!(v >= 10 && v <= 300)) { toast('Wpisz obwód w centymetrach, np. 84,5'); $('#ms-' + k).focus(); return; }
+      r[k] = Math.round(v * 10) / 10;
+    }
+    const editing = sheet.d;
+    if (Object.keys(r).length < 2 && !editing) { toast('Wpisz co najmniej jeden pomiar'); return; }
+    // Edycja zastępuje wpis z tego dnia; nowy wpis dopisuje pola do wpisu z tej samej daty.
+    const old = S.meas.find((x) => x.d === d);
+    S.meas = S.meas.filter((x) => x.d !== d && x.d !== editing);
+    const rec = editing ? r : Object.assign({}, old || {}, r);
+    if (Object.keys(rec).length > 1) S.meas.push(rec);
+    S.meas.sort((a, c) => a.d.localeCompare(c.d));
+    save(); closeSheet(); render(); toast('Zapisano pomiary');
+  },
+  measMenu(d) {
+    actionSheet(DF.dayY.format(dayT(d.d)), [
+      { label: 'Edytuj pomiary z tego dnia', run: () => openSheet({ type: 'meas', d: d.d }) },
+      { label: 'Usuń pomiary z tego dnia', destructive: true, run: () => { if (!confirm('Usunąć wszystkie pomiary z tego dnia?')) return; S.meas = S.meas.filter((x) => x.d !== d.d); save(); render(); } },
+    ]);
+  },
+
+  quickBackup,
   backup: doBackup,
   restore() { $('#file-input').click(); },
   reload() { location.reload(); },
