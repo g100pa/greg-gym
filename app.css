@@ -80,7 +80,7 @@ h1, h2, h3, p { margin: 0; }
 .list-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 10px 16px; text-align: left; position: relative; }
 .list-row + .list-row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: .5px solid var(--separator); }
 .list-row .grow { flex: 1; min-width: 0; }
-.list-row .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list-row .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* v1.15.1: do 2 linii — „ławce płaskiej / skośnej” nie mogą wyglądać tak samo */
 .list-row .s { font-size: 15px; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .list-row .v { color: var(--label-2); font-size: 15px; white-space: nowrap; }
 .chev { width: 8px; height: 13px; flex: none; stroke: var(--label-3); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -137,6 +137,7 @@ h1, h2, h3, p { margin: 0; }
 .tile .d { font-size: 12px; color: var(--label-2); margin-top: 2px; }
 .sets-ro { font-size: 15px; color: var(--label-2); margin-top: 2px; line-height: 1.5; }
 .sets-ro .w { color: var(--orange); }
+.sets-ro .st { white-space: nowrap; }
 .pr-badge { display: inline-block; font-size: 13px; color: var(--yellow); margin-top: 4px; }
 .ex-block { padding: 12px 16px; position: relative; }
 .ex-block + .ex-block::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: .5px solid var(--separator); }
@@ -267,8 +268,9 @@ h1, h2, h3, p { margin: 0; }
 .cal-wd span { font-size: 12px; color: var(--label-2); padding: 2px 0 4px; text-transform: uppercase; }
 .cal-day { height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 10px; font-size: 17px; color: var(--label); }
 .cal-day .n { width: 32px; height: 32px; line-height: 32px; border-radius: 50%; font-variant-numeric: tabular-nums; }
-.cal-day .dot { width: 5px; height: 5px; border-radius: 50%; background: transparent; margin-top: -4px; }
-.cal-day.has .dot { background: var(--green); }
+.cal-day .dots { display: flex; gap: 3px; height: 5px; }
+.cal-day .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--green); }
+.cal-day .dot.f { background: var(--yellow); }
 .cal-day.has .n { font-weight: 600; }
 .cal-day.today .n { color: var(--accent); font-weight: 600; }
 .cal-day.sel .n { background: var(--accent); color: #fff; }
@@ -341,3 +343,13 @@ button.ex-hint:active { opacity: .6; }
 /* v1.12.1: rysunek gryfu w kalkulatorze talerzy */
 .plate-fan { display: block; width: 100%; max-width: 420px; height: auto; margin: 2px auto 6px; } /* v1.12.2: talerze z przodu / hantle */
 .seg + .seg { margin-top: -4px; }
+
+/* v1.15: tętno ze Stravy w treningu */
+.hr-h { font-size: 15px; color: var(--label-2); }
+.hr-h b { font-size: 22px; font-weight: 700; color: #FF453A; }
+.hr-sub { margin-bottom: 8px; }
+.hr-ic { color: #FF453A; }
+/* v1.16: „Co dziś trenować” i cele */
+.list-row .s.warn { color: var(--orange); white-space: normal; }
+.vrow .vbar.ok i { background: var(--green); }
+.chart .goal { fill: var(--orange); font-size: 11px; font-weight: 600; }

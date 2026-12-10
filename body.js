@@ -85,6 +85,44 @@ function recoveryStatus(now = Date.now()) {
   }
   return out;
 }
+// v1.16: „Co dziś trenować” — dzień planu dopasowany do regeneracji (nieregularny grafik).
+// Gotowość dnia = średnia gotowości głównych partii jego ćwiczeń (waga = liczba serii): zielona 1, inaczej ułamek czasu regeneracji.
+function dayReadiness(d, rs) {
+  let sum = 0, wsum = 0;
+  const tired = [];
+  for (const x of d.items) {
+    const e = exById(x.exId), r = e && rs[e.group];
+    if (!r) continue; // Kardio, Całe ciało, Inne — bez partii na sylwetce
+    sum += (r.st === 'green' ? 1 : Math.min(1, Math.max(0, r.p || 0))) * x.n; wsum += x.n;
+    if (r.st !== 'green' && !tired.includes(e.group)) tired.push(e.group);
+  }
+  return { v: wsum ? sum / wsum : 1, tired };
+}
+// Domyślnie dzień po kolei (planNext); inny tylko, gdy partie dnia po kolei nie są gotowe, a inny dzień jest wyraźnie
+// bardziej wypoczęty (o 0,15). Przy remisie wygrywa bliższy w kolejności. `ok` = dzień nadaje się na dziś (gotowość ≥ 0,6).
+function planToday(p, rs) {
+  const seq = planNext(p), days = p.days.filter((d) => d.items.length);
+  if (!seq || !days.length) return { d: null, seq };
+  rs = rs || recoveryStatus();
+  const k0 = Math.max(0, p.days.indexOf(seq));
+  const order = p.days.slice(k0).concat(p.days.slice(0, k0)).filter((d) => d.items.length);
+  const sr = seq.items.length ? dayReadiness(seq, rs) : { v: -1, tired: [] };
+  let best = seq.items.length ? seq : order[0], br = seq.items.length ? sr : dayReadiness(order[0], rs);
+  if (sr.v < 0.95) {
+    for (const d of order) {
+      const r = dayReadiness(d, rs);
+      if (r.v > br.v + (best === seq ? 0.15 : 1e-9)) { best = d; br = r; }
+    }
+  }
+  return { d: best, seq, r: br.v, tired: br.tired, seqTired: best === seq ? [] : sr.tired, ok: br.v >= 0.6 };
+}
+const tiredLine = (gs) => (gs && gs.length ? `<div class="s warn">Zmęczone: ${esc(gs.join(', ').toLowerCase())}</div>` : '');
+// Ekran Ciało: dzień na dziś z każdego planu — Start od razu.
+function todayPlanList(rs) {
+  const rows = S.plans.map((p) => [p, planToday(p, rs)]).filter(([, t]) => t.d);
+  if (!rows.length) return '';
+  return `<div class="section-h">Na dziś</div><div class="list">${rows.map(([p, t]) => `<div class="list-row"><div class="grow"><div class="t">${esc(dayName(t.d))}</div><div class="s">${esc(p.name || 'Plan')} · ${esc(dayText(t.d))}</div>${tiredLine(t.tired)}</div><button class="row-btn" data-a="planStart" data-p="${p.id}" data-d="${t.d.id}">Start</button></div>`).join('')}</div>`;
+}
 function lastTrained(g) {
   for (const w of S.workouts) {
     if (w.items.some((it) => { const e = exById(it.exId); return e.group === g || (e.sec && e.sec[g] >= 0.5); })) return w.start;
@@ -187,6 +225,7 @@ VIEWS.body = () => {
   b += `<div class="chips">${extra.map((g) => `<button class="chip" data-a="group" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>`;
   // v1.7: bez przycisku mikrofonu — dyktuje się w polu na górze ekranu treningu.
   b += S.active ? '<button class="btn btn-tinted" data-a="tab" data-tab="workout">Wróć do treningu</button>' : '<button class="btn btn-primary" data-a="startFromBody">Rozpocznij trening</button>';
+  if (!S.active) b += todayPlanList(rs); // v1.16: dzień planu na dziś — Start od razu z ekranu Ciało
   b += neglectedList();
   return { title: 'Ciało', large: true, body: b, after: use3d ? () => Body3D.mount($('#b3-slot'), rs) : null };
 };
