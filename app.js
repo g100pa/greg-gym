@@ -2,7 +2,7 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '2.0.12'; // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const VERSION = '2.0.14'; // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -962,6 +962,7 @@ function render(scrollTop = false) {
   navAnim = '';
   m.className = 'main' + (anim ? ' enter ' + anim : ''); // v2.0: ruch tylko zaraz po przejściu — zwykłe odświeżenie nic nie powtarza
   $('#nav').classList.toggle('enter', !!anim);
+  $('#nav').classList.toggle('bare', !!out.bare); // v2.0.13: ekran bez paska tytułu (Ciało)
   segApply(m, prevSeg);
   drawCharts(m, !!anim); // v2.0.2: wykres rysuje się, gdy pojawi się na ekranie
   if (anim) motionIn(m, anim);
@@ -1278,6 +1279,20 @@ function measSection() {
 
 // v2.0.1: pierścień tygodnia — dni z treningiem od poniedziałku względem celu (S.weekGoal). Dotknięcie = zmiana celu.
 function weekDays(a = weekStart()) { return new Set(S.workouts.filter((w) => w.start >= a && w.start < a + 7 * 86400e3 + 3600e3).map((w) => isoOf(w.start))); }
+// v2.0.14 (wybór Grega, wariant 5): nagłówek Ciała — logo, nazwa, dni tygodnia z treningiem i „n z cel” (dotknięcie → cel tygodnia)
+function logoSvg(id, s) {
+  return `<svg width="${s}" height="${s}" viewBox="112 112 800 800" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D4FF3B"/><stop offset="1" stop-color="#30D158"/></linearGradient></defs><circle cx="512" cy="512" r="330" fill="none" stroke="#1E3B14" stroke-width="118"/><path d="M512 182 A330 330 0 1 1 198.1 410.0" fill="none" stroke="url(#${id})" stroke-width="118" stroke-linecap="round"/><g transform="translate(512 512) scale(0.46)" fill="#fff"><rect x="-420" y="-35" width="840" height="70" rx="35"/><rect x="-322" y="-165" width="72" height="330" rx="24"/><rect x="-388" y="-115" width="56" height="230" rx="20"/><rect x="250" y="-165" width="72" height="330" rx="24"/><rect x="332" y="-115" width="56" height="230" rx="20"/></g></svg>`;
+}
+function bodyHead() {
+  const a = weekStart(), goal = S.weekGoal || 3, days = weekDays(a), n = days.size, done = n >= goal, today = todayISO();
+  const dots = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd'].map((l, i) => {
+    const d = isoOf(a + i * 86400e3 + 12 * 3600e3);
+    return `<span class="${days.has(d) ? 'on' : ''}${d === today ? ' today' : ''}" style="--k:${i}"><i></i>${l}</span>`;
+  }).join('');
+  const word = goal === 1 ? 'dnia' : 'dni';
+  return `<div class="bh"><div class="bh-top">${logoSvg('bh-g', 34)}<h1 class="bh-name">Siłka</h1></div>
+    <button class="bh-week${done ? ' done' : ''}" data-a="weekGoal" aria-label="Ten tydzień: ${n} z ${goal} ${word}${done ? ', cel zrobiony' : ''}. Zmień cel"><span class="bh-days" aria-hidden="true">${dots}</span><span class="bh-pill" aria-hidden="true">${done ? '✓ ' : ''}<b>${n} z ${goal}</b></span></button></div>`;
+}
 function weekRing() {
   const a = weekStart(), goal = S.weekGoal || 3, days = weekDays(a), n = days.size, done = n >= goal, today = todayISO();
   const p = Math.min(1, n / goal);

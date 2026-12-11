@@ -218,7 +218,7 @@ VIEWS.body = () => {
     const n = S.active.items.reduce((a, it) => a + it.sets.filter((s) => setValid(s, itemType(it))).length, 0);
     b += `<button class="banner info" style="width:100%;text-align:left;align-items:center" data-a="goWorkout"><div class="grow"><b>Trwa trening</b>${n} ${plural(n, 'seria', 'serie', 'serii')}</div>${CHEV}</button>`;
   }
-  b += installHint() + backupBanner();
+  b += bodyHead() + installHint() + backupBanner(); // v2.0.14: logo i tydzień na górze
   const use3d = typeof Body3D !== 'undefined' && Body3D.ok();
   b += use3d ? body3dCard(rs) : `<div class="card">${bodyMap(rs)}</div>`;
   const extra = ['Całe ciało', 'Kardio', 'Inne'].filter((g) => [...exMap().values()].some((e) => e.group === g));
@@ -228,7 +228,8 @@ VIEWS.body = () => {
   if (!S.active) b += todayPlanList(rs); // v1.16: dzień planu na dziś — Start od razu z ekranu Ciało
   b += `<div class="chips">${extra.map((g) => `<button class="chip" data-a="group" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>`;
   b += neglectedList();
-  return { title: 'Ciało', large: true, body: b, after: use3d ? () => Body3D.mount($('#b3-slot'), rs) : null };
+  // v2.0.13 (Greg): bez napisu „Ciało” i bez pustego paska u góry — sylwetka i „Rozpocznij trening” wyżej
+  return { title: '', bare: true, body: b, after: use3d ? () => Body3D.mount($('#b3-slot'), rs) : null };
 };
 
 function bestText(e) {
