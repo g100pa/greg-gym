@@ -1,7 +1,7 @@
-// GREG Gym — service worker: trzyma pliki aplikacji w pamięci telefonu, żeby działała offline.
+// Siłka (dawniej GREG Gym) — service worker: trzyma pliki aplikacji w pamięci telefonu, żeby działała offline.
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w app.js) — inaczej iPhone nie pobierze nowej wersji.
 'use strict';
-const VERSION = '1.16.0';
+const VERSION = '2.0.11';
 const CACHE = 'greg-gym-' + VERSION;
 const FILES = [
   './',

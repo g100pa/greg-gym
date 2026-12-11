@@ -1,4 +1,4 @@
-// GREG Gym — mapa ciała i szacowanie regeneracji partii mięśni.
+// Siłka — mapa ciała i szacowanie regeneracji partii mięśni.
 // Model (szacunek, nie diagnoza): każda seria robocza daje „obciążenie” partii — więcej, gdy ciężar jest bliżej
 // Twojego rekordu (szac. 1RM); ćwiczenia wielostawowe liczą się mocniej niż izolowane; mięśnie pomocnicze dostają
 // część obciążenia. Czas regeneracji = czas bazowy partii × mnożnik zależny od obciążenia (z niedoregenerowaniem
@@ -16,7 +16,7 @@ const RECOVERY_H = {
 const ST = {
   red: { label: 'Regeneracja', color: '#FF453A' },
   orange: { label: 'Częściowa regeneracja', color: '#FF9F0A' },
-  green: { label: 'Gotowe do treningu', color: '#30D158' },
+  green: { label: 'Gotowe do treningu', color: '#B8BBBF' }, // v2.0.1 (Greg): gotowe = srebro wszędzie, jak sylwetka; zielony = zrobione
 };
 
 function setIntensity(s, e, best) {
@@ -181,7 +181,7 @@ function figure(parts, rs, x, label, extra = '') {
   return `<g transform="translate(${x},6)"><g class="body-base">${BODY_BASE}</g>${zones}${extra}<text x="80" y="374" text-anchor="middle" class="fig-label">${label}</text></g>`;
 }
 function legend() {
-  return `<div class="legend"><span><i style="background:${ST.red.color}"></i>Regeneracja</span><span><i style="background:${ST.orange.color}"></i>Częściowo</span><span><i style="background:${ST.green.color}"></i>Gotowe</span></div>`;
+  return `<div class="legend"><span><i style="background:${ST.red.color}"></i>Regeneracja</span><span><i style="background:${ST.orange.color}"></i>Częściowo</span><span><i style="background:linear-gradient(#DCDEE1,#9EA1A6)"></i>Gotowe</span></div>`;
 }
 // Płaska mapa — zapas, gdy telefon nie obsłuży 3D (WebGL).
 function bodyMap(rs) {
@@ -222,10 +222,11 @@ VIEWS.body = () => {
   const use3d = typeof Body3D !== 'undefined' && Body3D.ok();
   b += use3d ? body3dCard(rs) : `<div class="card">${bodyMap(rs)}</div>`;
   const extra = ['Całe ciało', 'Kardio', 'Inne'].filter((g) => [...exMap().values()].some((e) => e.group === g));
-  b += `<div class="chips">${extra.map((g) => `<button class="chip" data-a="group" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>`;
   // v1.7: bez przycisku mikrofonu — dyktuje się w polu na górze ekranu treningu.
+  // v2.0.8: główny przycisk zaraz pod sylwetką (był pod linią ekranu), skróty partii niżej
   b += S.active ? '<button class="btn btn-tinted" data-a="tab" data-tab="workout">Wróć do treningu</button>' : '<button class="btn btn-primary" data-a="startFromBody">Rozpocznij trening</button>';
   if (!S.active) b += todayPlanList(rs); // v1.16: dzień planu na dziś — Start od razu z ekranu Ciało
+  b += `<div class="chips">${extra.map((g) => `<button class="chip" data-a="group" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>`;
   b += neglectedList();
   return { title: 'Ciało', large: true, body: b, after: use3d ? () => Body3D.mount($('#b3-slot'), rs) : null };
 };
@@ -276,7 +277,7 @@ function groupChartCard(g) {
   if (defs.length > 1 && defs[defs.length - 1][0] === 'km' && !defs.some((x) => x[0] === 'vol')) defs.unshift(defs.pop()); // bieg: najpierw km
   const m = defs.find((x) => x[0] === ui.metric['g-' + g]) || defs[0];
   const seg = defs.length > 1 ? `<div class="seg" role="tablist">${defs.map((x) => `<button class="${x === m ? 'on' : ''}" role="tab" aria-selected="${x === m}" data-a="metric" data-id="g-${esc(g)}" data-k="${x[0]}">${x[1]}</button>`).join('')}</div>` : '';
-  return `<div class="section-h">Tygodniowo</div><div class="card">${seg}${chart(wk.map((x) => ({ t: x.t, v: x[m[0]] })), m[2], 'Najwięcej')}</div>`;
+  return `<div class="section-h">Tygodniowo</div><div class="card">${seg}${chart(wk.map((x) => ({ t: x.t, v: x[m[0]] })), m[2], 'Najwięcej', false, null, { week: true, tip: m[0] === 'sets' ? (v) => `${v} ${plural(v, 'seria', 'serie', 'serii')}` : null })}</div>`;
 }
 
 VIEWS.group = (v) => {

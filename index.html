@@ -3,21 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>GREG Gym</title>
-  <meta name="description" content="Dziennik siłowy GREG Gym — działa offline, dane tylko na tym urządzeniu.">
+  <title>Siłka</title>
+  <meta name="description" content="Siłka — dziennik treningowy. Działa offline, dane tylko na tym urządzeniu.">
   <meta name="theme-color" content="#000000">
   <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="GREG Gym">
+  <meta name="apple-mobile-web-app-title" content="Siłka">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="format-detection" content="telephone=no">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="stylesheet" href="app.css">
+  <script>/* v2.0.2: logo tylko przy uruchomieniu aplikacji (nie po powrocie ani przeładowaniu), bez „Ogranicz ruch” */
+    try { if (!sessionStorage.getItem('gg.splash') && !matchMedia('(prefers-reduced-motion: reduce)').matches) { document.documentElement.classList.add('launch'); sessionStorage.setItem('gg.splash', '1'); } } catch (e) { /* bez logo */ }</script>
 </head>
 <body>
+  <div id="splash" aria-hidden="true">
+    <svg viewBox="112 112 800 800"><defs><linearGradient id="sp-r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D4FF3B"/><stop offset="1" stop-color="#30D158"/></linearGradient></defs><circle cx="512" cy="512" r="330" fill="none" stroke="#1E3B14" stroke-width="118"/><path class="sp-arc" pathLength="1" d="M512 182 A330 330 0 1 1 198.1 410.0" fill="none" stroke="url(#sp-r)" stroke-width="118" stroke-linecap="round"/><g transform="translate(512 512) scale(0.46)"><g class="sp-bar" fill="#fff"><rect x="-420" y="-35" width="840" height="70" rx="35"/><rect x="-322" y="-165" width="72" height="330" rx="24"/><rect x="-388" y="-115" width="56" height="230" rx="20"/><rect x="250" y="-165" width="72" height="330" rx="24"/><rect x="332" y="-115" width="56" height="230" rx="20"/></g></g></svg>
+    <div class="sp-name">Siłka</div>
+  </div>
   <header id="nav" class="nav"></header>
   <main id="main" class="main"></main>
 

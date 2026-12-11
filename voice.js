@@ -1,4 +1,4 @@
-// GREG Gym — dyktowanie: zdanie po polsku → serie w treningu.
+// Siłka — dyktowanie: zdanie po polsku → serie w treningu.
 // v1.7 (wybór Grega): bez osobnego okna i przycisków mikrofonu — jedno pole na górze ekranu treningu.
 // Mowę zamienia na tekst iPhone (🎤 na klawiaturze); tu rozumiemy tekst, np.
 // „wyciskanie na ławce płaskiej 70 kg 8 razy”, „3 serie po 10 przysiad 100 kilo”, „deska minuta”,

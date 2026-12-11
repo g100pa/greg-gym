@@ -1,7 +1,7 @@
 {
-  "name": "GREG Gym",
-  "short_name": "GREG Gym",
-  "description": "Dziennik siłowy — działa offline, dane tylko na tym urządzeniu.",
+  "name": "Siłka",
+  "short_name": "Siłka",
+  "description": "Dziennik treningowy — działa offline, dane tylko na tym urządzeniu.",
   "lang": "pl",
   "start_url": "./",
   "scope": "./",

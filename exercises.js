@@ -1,4 +1,4 @@
-// GREG Gym — wbudowana lista ćwiczeń.
+// Siłka — wbudowana lista ćwiczeń.
 // Rodzaje (type): wr = ciężar × powtórzenia, bw = masa ciała (+ dociążenie / − asysta),
 // time = czas, dist = dystans, run = bieg (dystans + czas, tempo liczone; v1.8).
 // Identyfikatorów (id) nie zmieniaj — wiążą historię treningów.
@@ -168,7 +168,7 @@ window.GG_ALIASES = {
   'pec-deck': ['butterfly', 'motylek'],
   'dips': ['dipy', 'poręcze'],
   'deadlift': ['martwy', 'martwy ciąg'],
-  'pull-up': ['podciąganie', 'drążek'],
+  'pull-up': ['podciąganie', 'podciąganie nachwytem', 'drążek'],
   'chin-up': ['podciąganie podchwytem'],
   'lat-pulldown': ['ściąganie drążka', 'wyciąg górny', 'ściąganie'],
   'barbell-row': ['wiosłowanie sztangą', 'wiosłowanie'],

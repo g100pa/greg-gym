@@ -1,4 +1,4 @@
-// GREG Gym — sylwetka 3D (WebGL, bez bibliotek).
+// Siłka — sylwetka 3D (WebGL, bez bibliotek).
 // Model: prawdziwe mięśnie i kości z BodyParts3D (© The Database Center for Life Science, CC BY 4.0),
 // przerobione skryptem `tools/convert_bodyparts3d.py` na lekki plik `body.bin` (15 partii + szare tło).
 // Palec: obrót tylko w poziomie (od v1.7; pionowy ruch przewija stronę, po przybliżeniu przesuwa sylwetkę) · dwa palce:
@@ -14,9 +14,17 @@ const Body3D = (() => {
     'Najszersze', 'Kaptury i środek pleców', 'Dolne plecy', 'Pośladki', 'Przód uda', 'Tył uda', 'Łydki', 'Przywodziciele'];
   const NG = 18, BONE = 16, SKIN = 17;
   // Szaro-zielony = „gotowe” i mięśnie bez partii (jeden kolor — mięśnie zlewają się jak w atlasie, v1.4).
-  const GREY = [0.55, 0.62, 0.585], BONE_C = [0.66, 0.7, 0.67], SKIN_C = [0.55, 0.62, 0.585];
-  const TINT = { green: 0, orange: 0.55, red: 0.68 }; // jak mocno kolor regeneracji barwi szary mięsień
-  const FOV = 22 * Math.PI / 180, ZOOM_MAX = 6, TURN = Math.PI / 300;
+  // v2.1: motywy kolorów sylwetki (base = mięśnie i skóra, bone = ścięgna, tint = jak mocno kolor regeneracji barwi mięsień,
+  // ready = kolor „gotowe” (null = z body.js), rim = poświata na krawędziach, sel = podświetlenie dotkniętej partii).
+  const THEMES = {
+    classic: { base: [0.55, 0.62, 0.585], bone: [0.66, 0.7, 0.67], tint: { green: 0, orange: 0.55, red: 0.68 }, ready: null, rim: [0, 0, 0], sel: [0.62, 0.8, 1.0] },
+    graphite: { base: [0.4, 0.41, 0.43], bone: [0.5, 0.51, 0.52], tint: { green: 0, orange: 0.66, red: 0.78 }, ready: null, rim: [0.3, 0.42, 0.08], sel: [0.83, 1.0, 0.36] },
+    titan: { base: [0.72, 0.73, 0.75], bone: [0.82, 0.82, 0.82], tint: { green: 0, orange: 0.62, red: 0.74 }, ready: null, rim: [0.06, 0.06, 0.06], sel: [0.71, 0.95, 0.24] },
+    neon: { base: [0.25, 0.27, 0.28], bone: [0.33, 0.35, 0.35], tint: { green: 0.55, orange: 0.78, red: 0.86 }, ready: '#B5F23D', rim: [0.4, 0.55, 0.12], sel: [0.9, 1.0, 0.5] },
+  };
+  let TH = THEMES.titan; // v2.1: wybór Grega (2026-12-10) — jasne srebro, kolor tylko na zmęczonych mięśniach
+  // v2.0.1 (Greg): przybliżenie max 1,75× (było 6×) — od ok. 2× widać poszarpane brzegi kolorów partii (test 1,5–6×).
+  const FOV = 22 * Math.PI / 180, ZOOM_MAX = 1.75, TURN = Math.PI / 300;
   let CUT = 1392; // mm (oś z modelu: stopy ok. −78, czubek głowy 1641) — cięcie w połowie szyi
   const URL_BIN = 'body.bin';
 
@@ -50,7 +58,7 @@ void main() {
 }`;
   const FS = `precision mediump float;
 varying vec3 vN; varying vec3 vC; varying float vS; varying float vZ;
-uniform float uPulse; uniform float uCut;
+uniform float uPulse; uniform float uCut; uniform vec3 uRim; uniform vec3 uSelC;
 void main() {
   if (vZ > uCut) discard; // bez głowy
   float ln = length(vN);
@@ -65,8 +73,8 @@ void main() {
   float edge = pow(1.0 - max(n.z, 0.0), 2.0);
   float sp = pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 16.0) * 0.05;
   vec3 c = vC;
-  if (vS > 0.5) c = mix(c, vec3(0.62, 0.8, 1.0), 0.35 + 0.15 * uPulse);
-  vec3 col = c * (amb + 0.62 * key + fill) * (1.0 - 0.12 * edge) + vec3(sp);
+  if (vS > 0.5) c = mix(c, uSelC, 0.35 + 0.15 * uPulse);
+  vec3 col = c * (amb + 0.62 * key + fill) * (1.0 - 0.12 * edge) + vec3(sp) + uRim * edge;
   gl_FragColor = vec4(col, 1.0);
 }`;
   // Dotyk: numer partii nie może się „rozmywać” między wierzchołkami (np. ścięgno 16 i mięsień 0 dawały w środku
@@ -122,14 +130,14 @@ void main() {
       if (!gl) return false;
       const gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
       if (!gl2 && !gl.getExtension('OES_element_index_uint')) return false;
-      prog = program(VS, FS, ['uMVP', 'uNR', 'uLo', 'uSc', 'uCol', 'uSel', 'uPulse', 'uCut'], U);
+      prog = program(VS, FS, ['uMVP', 'uNR', 'uLo', 'uSc', 'uCol', 'uSel', 'uPulse', 'uCut', 'uRim', 'uSelC'], U);
       pprog = program(PVS, PFS, ['uMVP', 'uLo', 'uSc', 'uCut'], PU);
       gl.enable(gl.DEPTH_TEST);
       bindEvents();
       canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); state = false; });
       state = true;
     } catch (err) {
-      console.warn('GREG Gym 3D:', err);
+      console.warn('Siłka 3D:', err);
       state = false;
     }
     return state;
@@ -193,7 +201,7 @@ void main() {
       .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
       .then((buf) => { model = parse(buf); upload(model); showMsg(''); draw(); })
       .catch((err) => {
-        console.warn('GREG Gym 3D — model:', err);
+        console.warn('Siłka 3D — model:', err);
         failed = true;
         if (slotEl && typeof bodyMap === 'function') slotEl.outerHTML = `<div class="b3-flat">${bodyMap(lastRs)}</div>`;
       });
@@ -252,20 +260,22 @@ void main() {
     gl.uniform1f(U.uSel, sel);
     gl.uniform1f(U.uPulse, pulse);
     gl.uniform1f(U.uCut, CUT);
+    gl.uniform3fv(U.uRim, TH.rim);
+    gl.uniform3fv(U.uSelC, TH.sel);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, model.bI);
     gl.drawElements(gl.TRIANGLES, model.nT * 3, gl.UNSIGNED_INT, 0);
   }
   function setColors(rs) {
     lastRs = rs || {};
     const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
-    cols.set(GREY, 0);
+    cols.set(TH.base, 0);
     GROUPS.forEach((g, i) => {
       const st = (lastRs[g] || { st: 'green' }).st;
-      const hex = ST[st].color, rgb = [1, 3, 5].map((j) => parseInt(hex.slice(j, j + 2), 16) / 255);
-      cols.set(mix(GREY, rgb, TINT[st] || 0), (i + 1) * 3);
+      const hex = (st === 'green' && TH.ready) || ST[st].color, rgb = [1, 3, 5].map((j) => parseInt(hex.slice(j, j + 2), 16) / 255);
+      cols.set(mix(TH.base, rgb, TH.tint[st] || 0), (i + 1) * 3);
     });
-    cols.set(BONE_C, BONE * 3);
-    cols.set(SKIN_C, SKIN * 3);
+    cols.set(TH.bone, BONE * 3);
+    cols.set(TH.base, SKIN * 3);
   }
 
   // ---------- Wybór partii (osobny obraz z numerami partii, odczyt piksela) ----------
@@ -488,7 +498,7 @@ void main() {
     },
     turn(target) { hideTip(); animate({ yaw: target, pitch: 0 }); },
     groups: GROUPS,
-    _debug: { pick, select, state: () => ({ yaw, pitch, zoom, panX, panY }), cut: (z) => { CUT = z; draw(); }, view: (v) => { if ('yaw' in v) yaw = v.yaw; if ('pitch' in v) pitch = v.pitch; if ('zoom' in v) zoom = v.zoom; if ('panX' in v) panX = v.panX; if ('panY' in v) panY = v.panY; vel = 0; tween = null; draw(); } },
+    _debug: { theme: (k) => { TH = THEMES[k] || TH; setColors(lastRs); draw(); }, pick, select, state: () => ({ yaw, pitch, zoom, panX, panY }), cut: (z) => { CUT = z; draw(); }, view: (v) => { if ('yaw' in v) yaw = v.yaw; if ('pitch' in v) pitch = v.pitch; if ('zoom' in v) zoom = v.zoom; if ('panX' in v) panX = v.panX; if ('panY' in v) panY = v.panY; vel = 0; tween = null; draw(); } },
   };
 })();
 ACTIONS.b3turn = (d) => Body3D.turn(Number(d.y) * Math.PI / 180);
