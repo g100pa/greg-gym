@@ -83,7 +83,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* Treść */
 .main { max-width: 640px; margin: 0 auto; padding: 0 16px calc(var(--tabbar-h) + var(--safe-bottom) + 32px); }
-.large-title { font-size: 34px; font-weight: 700; letter-spacing: .01em; margin: 4px 4px 12px; }
+.large-title { font-size: 26px; font-weight: 700; letter-spacing: .01em; margin: 6px 4px 12px; line-height: 1.15; } /* v2.0.15 (Greg: „nagłówek za duży”): 34 → 26, jak „Siłka” na Ciele */
 .subtitle { color: var(--label-2); font-size: 15px; margin: -8px 4px 14px; }
 .section-h { font-size: 13px; color: var(--label-2); text-transform: uppercase; letter-spacing: .02em; margin: 22px 16px 7px; }
 .section-f { font-size: 13px; color: var(--label-2); margin: 7px 16px 0; }

@@ -2,7 +2,7 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '2.0.14'; // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const VERSION = '2.0.15'; // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -962,7 +962,8 @@ function render(scrollTop = false) {
   navAnim = '';
   m.className = 'main' + (anim ? ' enter ' + anim : ''); // v2.0: ruch tylko zaraz po przejściu — zwykłe odświeżenie nic nie powtarza
   $('#nav').classList.toggle('enter', !!anim);
-  $('#nav').classList.toggle('bare', !!out.bare); // v2.0.13: ekran bez paska tytułu (Ciało)
+  // v2.0.13: Ciało bez paska tytułu; v2.0.15: tak samo karty z dużym tytułem bez przycisków u góry (tytuł tam, gdzie „Siłka”)
+  $('#nav').classList.toggle('bare', !!out.bare || (!!out.large && !left && !out.right));
   segApply(m, prevSeg);
   drawCharts(m, !!anim); // v2.0.2: wykres rysuje się, gdy pojawi się na ekranie
   if (anim) motionIn(m, anim);
