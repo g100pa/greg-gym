@@ -778,17 +778,3 @@ html.swiping-back #nav { background: var(--bg); -webkit-backdrop-filter: none; b
 .hap-tap { position: absolute; inset: 0; -webkit-tap-highlight-color: transparent; }
 .check .hap-tap { inset: -6px -2px; } /* całe pole dotyku ✓ */
 .hap-tap > input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
-/* 2.3.0 (BUILD 8): „Anuluj” — czerwień od środka na boki, w górę i w dół (elipsa w proporcjach przycisku), biały napis */
-@property --cp { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
-button.cfill, .actions .grp button.cfill {
-  --cp: 0%;
-  background-image: radial-gradient(ellipse farthest-corner at 50% 50%, #D70015 var(--cp), transparent calc(var(--cp) + .6%)) !important;
-  transition: --cp 240ms cubic-bezier(.4, 0, .2, 1), color 140ms linear !important;
-  opacity: 1 !important;
-}
-button.cfill.on, .actions .grp button.cfill.on { --cp: 101%; color: #fff !important; }
-button.nav-btn.cfill { border-radius: 10px; }
-@media (prefers-reduced-motion: reduce) {
-  button.cfill, .actions .grp button.cfill { background-image: none !important; transition: background-color 200ms linear, color 200ms linear !important; }
-  button.cfill.on, .actions .grp button.cfill.on { background-color: #D70015 !important; }
-}

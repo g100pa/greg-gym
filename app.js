@@ -3,7 +3,7 @@
 'use strict';
 
 const VERSION = '2.3.0';
-const BUILD = 8; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const BUILD = 9; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -3916,32 +3916,6 @@ document.addEventListener('touchstart', (e) => {
 document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.excard > header')) e.preventDefault(); });
 
 // ---------- Zdarzenia ----------
-// 2.3.0 (BUILD 7, Greg): każde „Anuluj” przy naciśnięciu zalewa czerwień od środka na boki, w górę i w dół, napis biały (Greg: „na zewnątrz, też do góry i na dół”).
-// Akcja rusza, gdy pole jest już pełne (CANCEL_MS od dotknięcia), żeby było to widać także przy krótkim stuknięciu.
-const CANCEL_MS = 280;
-const isCancel = (b) => !!b && /^\s*Anuluj/.test(b.textContent);
-function cancelFill(b) {
-  if (b.classList.contains('on')) return;
-  b.classList.add('cfill');
-  void b.offsetWidth;
-  b.classList.add('on');
-  b.cancelAt = Date.now();
-}
-function cancelClear(b) {
-  b.classList.remove('on');
-  setTimeout(() => { if (!b.classList.contains('on')) b.classList.remove('cfill'); }, 260);
-}
-document.addEventListener('pointerdown', (ev) => {
-  const b = ev.target.closest && ev.target.closest('button');
-  if (!isCancel(b)) return;
-  cancelFill(b);
-  const end = () => {
-    document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end);
-    setTimeout(() => { if (!b.cancelBusy) cancelClear(b); }, 120); // puszczone poza przyciskiem albo przewijanie
-  };
-  document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
-});
-
 document.addEventListener('click', (ev) => {
   const t = ev.target;
   if (t.matches && t.matches('.hap-tap > input')) return; // drugie, sztuczne kliknięcie z etykiety — akcja już zaplanowana
@@ -3949,14 +3923,6 @@ document.addEventListener('click', (ev) => {
   if (!el) { if (ev.target.classList && ev.target.classList.contains('overlay')) closeSheet(); return; }
   const fn = ACTIONS[el.dataset.a];
   if (fn && t.classList.contains('hap-tap')) { setTimeout(() => fn(el.dataset, el), 0); return; } // bez preventDefault: przełącznik musi się przełączyć (stuk), potem akcja
-  if (fn && isCancel(el)) {
-    ev.preventDefault();
-    if (el.cancelBusy) return;
-    cancelFill(el);
-    el.cancelBusy = true;
-    setTimeout(() => { el.cancelBusy = false; fn(el.dataset, el); cancelClear(el); }, Math.max(0, CANCEL_MS - (Date.now() - el.cancelAt)));
-    return;
-  }
   if (fn) {
     ev.preventDefault();
     if (el.dataset.a === 'openEx' || el.dataset.a === 'group') setFly(el); // v2.3.0
