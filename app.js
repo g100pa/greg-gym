@@ -3,7 +3,7 @@
 'use strict';
 
 const VERSION = '2.3.0';
-const BUILD = 11; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const BUILD = 12; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -1628,7 +1628,20 @@ function shortHint(h) {
 // przełącznika, więc pod palcem leży niewidoczna etykieta z przełącznikiem: ✓, Start, Zakończ i zakładki (BUILD 3, Greg: „wprowadź resztę”).
 // Usunięcie próby: HAP_TAP, hapTaps(), dwie linie „hap-tap” w obsłudze kliknięć i reguły .hap-tap w app.css.
 const HAP_TAP = '<label class="hap-tap" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>';
+// BUILD 12 (Greg: „zrób systemowo, może zadziała”): wykresy — przezroczysta etykieta z przełącznikiem dokładnie nad wykresem, więc stuknięcie w wykres „tyka”.
+// Przesuwanie palcem po punktach NIE może tykać (iPhone pozwala tylko przy dotknięciu przełącznika), stąd tyk tylko przy stuknięciu.
+function placeChartHaps() {
+  document.querySelectorAll('svg.chart[data-sc]').forEach((svg) => {
+    if (svg.parentElement && svg.parentElement.classList.contains('chart-box')) return;
+    const box = document.createElement('div');
+    box.className = 'chart-box';
+    svg.replaceWith(box);
+    box.append(svg);
+    box.insertAdjacentHTML('beforeend', HAP_TAP.replace('class="hap-tap"', 'class="hap-tap chart-hap"')); // leży nad wykresem (inset 0 w pudełku)
+  });
+}
 function hapTaps() {
+  placeChartHaps();
   document.querySelectorAll('.tabbar button, [data-a="start"], [data-a="planStart"], [data-a="startFromBody"], [data-a="finish"]').forEach((b) => {
     if (!b.querySelector(':scope > .hap-tap')) b.insertAdjacentHTML('beforeend', HAP_TAP);
   });
@@ -1950,7 +1963,9 @@ function scMove(cx) {
   scr.i = i; scShow(i);
 }
 document.addEventListener('pointerdown', (e) => {
-  const svg = e.target.closest ? e.target.closest('svg.chart[data-sc]') : null;
+  let svg = e.target.closest ? e.target.closest('svg.chart[data-sc]') : null;
+  if (!svg && e.target.classList && e.target.classList.contains('chart-hap')) svg = e.target.previousElementSibling; // BUILD 12: etykieta z tykiem leży nad wykresem
+  if (svg && !(svg.matches && svg.matches('svg.chart[data-sc]'))) svg = null;
   if (scr && scr.svg !== svg) scHide(true);
   if (!svg || (e.pointerType === 'mouse' && e.button !== 0)) return;
   let pts;

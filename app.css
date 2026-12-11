@@ -783,3 +783,6 @@ html.swiping-back #nav { background: var(--bg); -webkit-backdrop-filter: none; b
 .goal-group:first-of-type { margin-top: 0; }
 .gg-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; padding: 6px 16px 7px; font-size: 15px; font-weight: 600; color: var(--label); }
 .gg-h svg { width: 14px; height: 14px; flex: none; color: var(--label-3); }
+/* 2.3.0 (BUILD 12): tyk przy stuknięciu w wykres */
+.chart-box { position: relative; }
+.chart-hap { touch-action: pan-y; -webkit-user-select: none; user-select: none; }
