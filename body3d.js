@@ -360,7 +360,7 @@ void main() {
     if (!tipEl) {
       tipEl = document.createElement('button');
       tipEl.className = 'b3-tip';
-      tipEl.addEventListener('click', () => { const name = tipEl.dataset.g; hideTip(); ACTIONS.group({ g: name }); });
+      tipEl.addEventListener('click', () => { const name = tipEl.dataset.g; if (typeof setFly === 'function') setFly(tipEl); hideTip(); ACTIONS.group({ g: name }); });
     }
     const name = GROUPS[g - 1], st = (lastRs[name] || { st: 'green' }).st;
     tipEl.dataset.g = name;
@@ -507,6 +507,8 @@ void main() {
 
   return {
     ok: init,
+    el: () => canvas, // v2.3.0: płótno pokazywane pod spodem przy przesuwaniu wstecz
+    redraw: draw,
     // Wkłada (zawsze to samo) płótno w miejsce z widoku, wczytuje model przy pierwszym razie i rysuje z kolorami regeneracji.
     mount(slot, rs, from) {
       if (!slot || !init()) return false;

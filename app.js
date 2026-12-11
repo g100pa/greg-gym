@@ -3,7 +3,7 @@
 'use strict';
 
 const VERSION = '2.3.0';
-const BUILD = 3; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const BUILD = 8; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -1594,11 +1594,11 @@ function shortHint(h) {
 }
 
 // 2.3.0 (BUILD 2) — próba wibracji (Greg: „nie działają”): od iOS 26.5 stuk daje tylko prawdziwe dotknięcie systemowego
-// przełącznika, więc pod palcem leży niewidoczna etykieta z przełącznikiem: ✓, Start i zakładki (BUILD 3, Greg: „wprowadź resztę”).
+// przełącznika, więc pod palcem leży niewidoczna etykieta z przełącznikiem: ✓, Start, Zakończ i zakładki (BUILD 3, Greg: „wprowadź resztę”).
 // Usunięcie próby: HAP_TAP, hapTaps(), dwie linie „hap-tap” w obsłudze kliknięć i reguły .hap-tap w app.css.
 const HAP_TAP = '<label class="hap-tap" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>';
 function hapTaps() {
-  document.querySelectorAll('.tabbar button, [data-a="start"], [data-a="planStart"], [data-a="startFromBody"]').forEach((b) => {
+  document.querySelectorAll('.tabbar button, [data-a="start"], [data-a="planStart"], [data-a="startFromBody"], [data-a="finish"]').forEach((b) => {
     if (!b.querySelector(':scope > .hap-tap')) b.insertAdjacentHTML('beforeend', HAP_TAP);
   });
 }
@@ -1752,7 +1752,7 @@ function renderSheet() {
 // v2.0: strona pod oknem niedostępna dla VoiceOvera i dotyku
 function setInert(on) { for (const id of ['nav', 'main', 'tabbar', 'rest']) { const e = document.getElementById(id); if (e) e.inert = on; } }
 // v2.0: pytanie w stylu aplikacji (menu akcji) zamiast systemowego okienka z adresem strony
-function ask(title, label, run, destructive = true) { actionSheet(title, [{ label, destructive, run }]); }
+function ask(title, label, run, destructive = true, hap = false) { actionSheet(title, [{ label, destructive, run, hap }]); }
 
 // ---------- v2.0: ruch ----------
 const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -2120,7 +2120,7 @@ function pickerList() {
 const pickLabel = () => (sheet.sel.length ? `Dodaj (${sheet.sel.length})` : 'Dodaj');
 
 const SHEETS = {
-  actions: () => `<div class="sheet actions" role="dialog" aria-modal="true" aria-label="${esc(sheet.title || 'Opcje')}"><div class="grp">${sheet.title ? `<div class="ttl">${esc(sheet.title)}</div>` : ''}${sheet.acts.map((a, k) => `<button class="${a.destructive ? 'destructive' : ''}" data-a="act" data-k="${k}">${esc(a.label)}</button>`).join('')}</div><div class="grp"><button class="cancel" data-a="closeSheet">Anuluj</button></div></div>`,
+  actions: () => `<div class="sheet actions" role="dialog" aria-modal="true" aria-label="${esc(sheet.title || 'Opcje')}"><div class="grp">${sheet.title ? `<div class="ttl">${esc(sheet.title)}</div>` : ''}${sheet.acts.map((a, k) => `<button class="${a.destructive ? 'destructive' : ''}" data-a="act" data-k="${k}">${esc(a.label)}${a.hap ? HAP_TAP : ''}</button>`).join('')}</div><div class="grp"><button class="cancel" data-a="closeSheet">Anuluj</button></div></div>`,
 
   picker: () => `<div class="sheet tall" role="dialog" aria-modal="true" aria-label="${sheet.goal ? 'Cel' : 'Dodaj ćwiczenia'}"><div class="grabber"></div>
     <div class="sheet-head"><button class="nav-btn" data-a="closeSheet" style="justify-self:start">Anuluj</button><h2>${sheet.goal ? 'Cel' : 'Dodaj ćwiczenia'}</h2>${sheet.goal ? '<span></span>' : `<button class="nav-btn bold" id="pick-add" data-a="pickAdd" style="justify-self:end">${pickLabel()}</button>`}</div>
@@ -3245,7 +3245,7 @@ const ACTIONS = {
       render(true);
       openSheet({ type: 'summary', id: done.id });
       haptic();
-    }, false);
+    }, false, true);
   },
   cancelW() {
     ask('Serie z tego treningu zostaną usunięte', 'Odrzuć trening', () => { S.active = null; save(); stopRest(); render(true); });
@@ -3916,6 +3916,32 @@ document.addEventListener('touchstart', (e) => {
 document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.excard > header')) e.preventDefault(); });
 
 // ---------- Zdarzenia ----------
+// 2.3.0 (BUILD 7, Greg): każde „Anuluj” przy naciśnięciu zalewa czerwień od środka na boki, w górę i w dół, napis biały (Greg: „na zewnątrz, też do góry i na dół”).
+// Akcja rusza, gdy pole jest już pełne (CANCEL_MS od dotknięcia), żeby było to widać także przy krótkim stuknięciu.
+const CANCEL_MS = 280;
+const isCancel = (b) => !!b && /^\s*Anuluj/.test(b.textContent);
+function cancelFill(b) {
+  if (b.classList.contains('on')) return;
+  b.classList.add('cfill');
+  void b.offsetWidth;
+  b.classList.add('on');
+  b.cancelAt = Date.now();
+}
+function cancelClear(b) {
+  b.classList.remove('on');
+  setTimeout(() => { if (!b.classList.contains('on')) b.classList.remove('cfill'); }, 260);
+}
+document.addEventListener('pointerdown', (ev) => {
+  const b = ev.target.closest && ev.target.closest('button');
+  if (!isCancel(b)) return;
+  cancelFill(b);
+  const end = () => {
+    document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end);
+    setTimeout(() => { if (!b.cancelBusy) cancelClear(b); }, 120); // puszczone poza przyciskiem albo przewijanie
+  };
+  document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+});
+
 document.addEventListener('click', (ev) => {
   const t = ev.target;
   if (t.matches && t.matches('.hap-tap > input')) return; // drugie, sztuczne kliknięcie z etykiety — akcja już zaplanowana
@@ -3923,6 +3949,14 @@ document.addEventListener('click', (ev) => {
   if (!el) { if (ev.target.classList && ev.target.classList.contains('overlay')) closeSheet(); return; }
   const fn = ACTIONS[el.dataset.a];
   if (fn && t.classList.contains('hap-tap')) { setTimeout(() => fn(el.dataset, el), 0); return; } // bez preventDefault: przełącznik musi się przełączyć (stuk), potem akcja
+  if (fn && isCancel(el)) {
+    ev.preventDefault();
+    if (el.cancelBusy) return;
+    cancelFill(el);
+    el.cancelBusy = true;
+    setTimeout(() => { el.cancelBusy = false; fn(el.dataset, el); cancelClear(el); }, Math.max(0, CANCEL_MS - (Date.now() - el.cancelAt)));
+    return;
+  }
   if (fn) {
     ev.preventDefault();
     if (el.dataset.a === 'openEx' || el.dataset.a === 'group') setFly(el); // v2.3.0
