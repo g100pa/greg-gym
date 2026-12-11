@@ -2,8 +2,8 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '2.2.2';
-const BUILD = 9; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const VERSION = '2.2.3';
+const BUILD = 1; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -1302,12 +1302,11 @@ const VIEWS = {
 
     b += `<div class="section-h">Kopia zapasowa</div><div class="card"><p>${S.lastBackup ? `Ostatnia: <b>${esc(DF.dayY.format(Date.parse(S.lastBackup)))}</b> (${daysAgoText(Date.parse(S.lastBackup))})` : 'Brak kopii'}</p>
       <button class="btn btn-tinted" data-a="quickBackup">Zrób kopię</button>
-      <button class="btn btn-gray" data-a="backup">Zapisz plik</button>
       <button class="btn btn-gray" data-a="restore">Przywróć</button></div>`;
     // v2.0.3 (Greg): Skróty do pobrania prosto ze strony — każdy, komu Greg wyśle adres, ustawi wszystko sam.
     // Pliki podpisane „dla każdego” (shortcuts sign --mode anyone), w src/shortcuts/. Nazwa Skrótu = nazwa pliku (kopia jest wołana po nazwie).
     // target="_blank": w aplikacji z ikony plik otwiera się w Safari (pobieranie), a Siłka zostaje na miejscu.
-    b += `<div class="section-h">Skróty</div><div class="list">${SHORTCUT_FILES.map((f) => { const st = scState(f.k); return `<a class="list-row sc-get" href="${scUrl(f)}" download="${esc(f.name)}.shortcut" data-a="scGet" data-k="${f.k}" aria-label="${st ? `${f.name}, ${st.ok ? 'masz już' : 'pobrany'}` : `Pobierz Skrót ${f.name}`}"><span class="sc-ic" aria-hidden="true">${f.ic}</span><div class="grow"><div class="t">${scLabel(f.name)}</div>${st ? `<div class="s sc-have">✓ ${st.ok ? 'Masz już' : 'Pobrany'}${st.t ? ` · ${esc(daysAgoText(st.t))}` : ''}</div>` : `<div class="s">${f.sub}</div>`}</div><span class="row-btn${st ? ' gray' : ''}">${st ? 'Ponownie' : 'Pobierz'}</span></a>`; }).join('')}</div>
+    b += `<div class="section-h">Skróty</div><div class="list">${SHORTCUT_FILES.filter((f) => f.k !== 'copy').map((f) => { const st = scState(f.k); return `<a class="list-row sc-get" href="${scUrl(f)}" download="${esc(f.name)}.shortcut" data-a="scGet" data-k="${f.k}" aria-label="${st ? `${f.name}, ${st.ok ? 'masz już' : 'pobrany'}` : `Pobierz Skrót ${f.name}`}"><span class="sc-ic" aria-hidden="true">${f.ic}</span><div class="grow"><div class="t">${scLabel(f.name)}</div>${st ? `<div class="s sc-have">✓ ${st.ok ? 'Masz już' : 'Pobrany'}${st.t ? ` · ${esc(daysAgoText(st.t))}` : ''}</div>` : `<div class="s">${f.sub}</div>`}</div><span class="row-btn${st ? ' gray' : ''}">${st ? 'Ponownie' : 'Pobierz'}</span></a>`; }).join('')}</div>
       <p class="section-f">Pobierz → Dodaj skrót. Zrzut: Ustawienia → Dostępność → Dotyk → Stuknięcie w tył → Dwukrotne stuknięcie → Zrzuty ze Stravy i Fitatu.</p>`;
 
     const totalSets = S.workouts.reduce((a, w) => a + wStats(w).sets, 0);
@@ -2223,7 +2222,7 @@ const SHEETS = {
     ${goals.length ? `<div class="section-h" style="margin-left:4px">Cel osiągnięty</div><div class="list rec">${goals.map(([e, g]) => `<div class="list-row"><div class="grow"><div class="t">${esc(e.name)}</div><div class="s">${esc(goalLabel(e, g))}</div></div></div>`).join('')}</div>` : ''}
     ${prs.length ? `<div class="section-h" style="margin-left:4px">Nowe rekordy</div><div class="list rec">${prGroups(prs).map((g) => `<div class="list-row"><div class="grow"><div class="t">${esc(g.name)}</div>${g.items.map((p) => `<div class="s">${esc(p.what)}: ${esc(p.v)} (było ${esc(p.old)})</div>`).join('')}</div></div>`).join('')}</div>` : ''}
     <button class="btn btn-primary" data-a="closeSheet">Gotowe</button>
-    ${backed ? '<p class="center small muted backed">✓ Kopia przekazana do Skrótu</p>' : '<button class="btn btn-tinted" data-a="quickBackup">Zrób kopię</button>'}</div></div>`;
+    ${backed ? '<p class="center small muted backed">✓ Kopia zapisana</p>' : '<button class="btn btn-tinted" data-a="quickBackup">Zrób kopię</button>'}</div></div>`;
   },
   weekgoal: () => sheetWrap('Cel tygodnia', `<p class="small muted" style="margin:0 4px 10px">Dni z treningiem od poniedziałku do niedzieli</p>
     <div class="seg" role="tablist" aria-label="Dni w tygodniu">${[1, 2, 3, 4, 5, 6, 7].map((k) => `<button class="${k === S.weekGoal ? 'on' : ''}" role="tab" aria-selected="${k === S.weekGoal}" data-a="weekGoalSet" data-v="${k}">${k}</button>`).join('')}</div>`), // v2.0.1
@@ -2299,14 +2298,10 @@ function moveItem(w, i, dir) {
 const backupJSON = () => JSON.stringify({ app: 'greg-gym', format: 1, version: VERSION, exportedAt: new Date().toISOString(), data: { workouts: S.workouts, custom: S.custom, body: S.body, meas: S.meas, food: S.food, rest: S.rest, plans: S.plans, setup: S.setup, bars: S.bars, dbn: S.dbn, goals: S.goals, weekGoal: S.weekGoal } }, null, 1);
 // v1.9: kopia jednym stuknięciem — dane do schowka, potem Skrót „Kopia zapasowa” (do v2.0.5 „GREG Gym kopia”) zapisuje plik w folderze Skróty w iCloud.
 // Schowek musi być zapisany od razu w obsłudze dotknięcia (wymóg iPhone'a), dlatego bez await przed writeText.
-function quickBackup() {
-  if (!navigator.clipboard || !navigator.clipboard.writeText) { doBackup(); return; }
-  navigator.clipboard.writeText(backupJSON()).then(() => {
-    S.lastBackup = new Date().toISOString(); scMark('copy', 'ok'); // v2.0.3: Skrót kopii był uruchomiony
-    save(); render(); if (sheet) renderSheet(); // v2.0.1: kopia z podsumowania — okno pokazuje „✓ Kopia przekazana”
-    setTimeout(() => { location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(SHORTCUT); }, 150);
-  }, () => toast('Nie udało się skopiować — użyj „Zapisz plik”'));
-}
+// v2.2.3 (Greg, nagranie: „nie kieruj do Skrótów, zostań w apce”): „Zrób kopię” = arkusz udostępniania z plikiem nad Siłką
+// → Zapisz w Plikach (iPhone pamięta ostatni folder — data). Skrót „Kopia zapasowa” niepotrzebny: aplikacja z ikony
+// nie umie wrócić ze Skrótów. Wywołanie bez await przed share (wymóg iPhone'a: share w obsłudze dotknięcia).
+function quickBackup() { doBackup(); }
 async function doBackup() {
   const name = `greg-gym-backup-${todayISO()}.json`;
   const json = backupJSON();
@@ -2322,7 +2317,7 @@ async function doBackup() {
       setTimeout(() => URL.revokeObjectURL(url), 4000);
     }
     S.lastBackup = new Date().toISOString();
-    save(); render(); toast('Kopia zapasowa gotowa');
+    save(); render(); if (sheet) renderSheet(); toast('Kopia zapisana');
   } catch (e) {
     toast(e && e.name === 'AbortError' ? 'Kopia anulowana' : 'Nie udało się zrobić kopii');
   }
