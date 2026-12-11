@@ -3,7 +3,7 @@
 'use strict';
 
 const VERSION = '2.3.0';
-const BUILD = 12; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const BUILD = 13; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -3972,6 +3972,72 @@ document.addEventListener('touchstart', (e) => {
   });
 }, { passive: true });
 document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.excard > header')) e.preventDefault(); });
+
+// BUILD 13 (Greg: „układając plan nie mogę przesunąć ćwiczenia w odpowiednie miejsce”): w planie przytrzymaj wiersz ćwiczenia i przeciągnij na miejsce
+// (wcześniej tylko menu „Przesuń wyżej/niżej” o jeden krok). Po przeniesieniu wszystko jak w treningu: zapis, odświeżenie, superserie liczone od nowa.
+document.addEventListener('touchstart', (e) => {
+  if (sheet || e.touches.length !== 1 || !e.target.closest) return;
+  const row = e.target.closest('.list > .list-row[data-a="planItemMenu"]');
+  if (!row) return;
+  const list = row.parentNode, rows = [...list.querySelectorAll(':scope > .list-row[data-a="planItemMenu"]')];
+  if (rows.length < 2) return;
+  const p = planById(row.dataset.id), day = p && p.days[+row.dataset.k];
+  if (!day) return;
+  const from = rows.indexOf(row), x0 = e.touches[0].clientX, y0 = e.touches[0].clientY;
+  let on = false, y = y0, startY = y0, s0 = 0, to = from, boxes = [], raf = 0;
+  const jump = (top) => window.scrollBy({ top, behavior: 'instant' });
+  const apply = () => {
+    const dy = (y - startY) + (window.scrollY - s0), top = boxes[from].top + dy, bottom = top + boxes[from].h;
+    const n = from + boxes.filter((b, k) => k > from && b.top + b.h / 2 < bottom).length - boxes.filter((b, k) => k < from && b.top + b.h / 2 > top).length;
+    if (n !== to) { to = n; haptic(); }
+    row.style.transform = `translateY(${dy}px)`;
+    rows.forEach((r, k) => { if (k !== from) { const m = k > from && k <= to ? -boxes[from].h : k < from && k >= to ? boxes[from].h : 0; r.style.transform = m ? `translateY(${m}px)` : ''; } });
+  };
+  const edge = () => {
+    raf = requestAnimationFrame(edge);
+    const v = y < 130 && y < startY - 12 ? -7 : y > window.innerHeight - 170 && y > startY + 12 ? 7 : 0;
+    if (!v) return;
+    const b = window.scrollY;
+    jump(v);
+    if (window.scrollY !== b) apply();
+  };
+  const engage = () => {
+    if (!row.isConnected) return;
+    on = true; haptic();
+    const a = document.activeElement; if (a && a.blur) a.blur();
+    boxes = rows.map((r) => { const b = r.getBoundingClientRect(); return { top: b.top + window.scrollY, h: b.height }; });
+    list.classList.add('reordering-rows'); row.classList.add('lifted-row');
+    startY = y; s0 = window.scrollY;
+    apply(); edge();
+  };
+  const hold = setTimeout(engage, 380);
+  const stop = touchTrack((ev) => {
+    const t = ev.touches[0];
+    y = t.clientY;
+    if (!on) { if (Math.abs(t.clientX - x0) > 8 || Math.abs(t.clientY - y0) > 8) { clearTimeout(hold); stop(); } return; }
+    if (ev.cancelable) ev.preventDefault();
+    apply();
+  }, (ev) => {
+    clearTimeout(hold);
+    if (!on) return;
+    cancelAnimationFrame(raf);
+    if (ev.cancelable) ev.preventDefault();
+    swEatClick();
+    if (ev.type === 'touchcancel') to = from;
+    const dest = to > from ? boxes[to].top + boxes[to].h - boxes[from].h - boxes[from].top : boxes[to].top - boxes[from].top;
+    row.style.transition = 'transform .18s var(--ease-drawer)';
+    row.style.transform = `translateY(${dest}px)`;
+    setTimeout(() => {
+      if (to !== from && day.items[from]) {
+        const [it] = day.items.splice(from, 1);
+        day.items.splice(to, 0, it);
+        normSup(day); save();
+      }
+      render();
+    }, reduceMotion() ? 0 : 190);
+  });
+}, { passive: true });
+document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.list > .list-row[data-a="planItemMenu"]')) e.preventDefault(); });
 
 // ---------- Zdarzenia ----------
 document.addEventListener('click', (ev) => {
