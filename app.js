@@ -2,7 +2,8 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '2.2.2'; // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const VERSION = '2.2.2';
+const BUILD = 2; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -3530,9 +3531,10 @@ const ACTIONS = {
     say('Sprawdzam…');
     try {
       const txt = await (await fetch('sw.js?v=' + Date.now(), { cache: 'no-store' })).text();
-      const m = txt.match(/const VERSION = '([\d.]+)'/);
+      const m = txt.match(/const VERSION = '([\d.]+)'/), bm = txt.match(/const BUILD = (\d+)/);
       if (!m) throw new Error('brak wersji');
-      if (cmpVer(m[1], VERSION) <= 0) { say('Aktualna'); toast(`Masz najnowszą wersję ${VERSION}`); haptic(); return; }
+      const c = cmpVer(m[1], VERSION);
+      if (c < 0 || (c === 0 && (bm ? +bm[1] : 0) <= BUILD)) { say('Aktualna'); toast(`Masz najnowszą wersję ${VERSION}`); haptic(); return; }
       say(`Pobieram ${m[1]}…`); toast(`Jest nowa wersja ${m[1]} — pobieram`);
       const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
       if (reg) {

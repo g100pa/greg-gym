@@ -2,7 +2,10 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w app.js) — inaczej iPhone nie pobierze nowej wersji.
 'use strict';
 const VERSION = '2.2.2';
-const CACHE = 'greg-gym-' + VERSION;
+// BUILD: ukryty numer wgrania. Greg nie chce dopisków do wersji (2026-12-11) — gdy poprawka idzie pod tym samym
+// numerem, podbij BUILD (tu i w app.js). Inaczej sw.js się nie zmienia i iPhone zostaje na starych plikach.
+const BUILD = 2;
+const CACHE = 'greg-gym-' + VERSION + '-' + BUILD;
 const FILES = [
   './',
   './index.html',
