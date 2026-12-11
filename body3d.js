@@ -340,7 +340,9 @@ void main() {
     }
     const name = GROUPS[g - 1], st = (lastRs[name] || { st: 'green' }).st;
     tipEl.dataset.g = name;
-    tipEl.innerHTML = `<span class="b3-dot" style="background:${ST[st].color}"></span><span class="b3-tx"><b>${esc(name)}</b><span>${ST[st].label}</span></span>${CHEV}`;
+    const ms = typeof groupMeasHtml === 'function' ? groupMeasHtml(name) : ''; // v2.0.19: obwód partii
+    tipEl.classList.toggle('has-ms', !!ms);
+    tipEl.innerHTML = `<span class="b3-dot" style="background:${ST[st].color}"></span><span class="b3-tx"><b>${esc(name)}</b><span>${ST[st].label}</span></span>${ms}${CHEV}`;
     tipEl.setAttribute('aria-label', `${name}: ${ST[st].label}. Pokaż ćwiczenia i rekordy`);
     infoEl.replaceChildren(tipEl);
   }

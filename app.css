@@ -57,6 +57,10 @@ h1, h2, h3, p { margin: 0; }
 }
 .nav.scrolled { border-bottom-color: var(--separator); }
 .nav.bare .nav-inner { height: 8px; overflow: hidden; } /* v2.0.13: Ciało bez tytułu */
+.nav.bare { background: #000; -webkit-backdrop-filter: none; backdrop-filter: none; } /* v2.0.17: przewijana treść znika pod paskiem stanu, bez rozmytego „ducha” tytułu */
+.lt-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lt-row .large-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lt-btn { flex: none; margin: -6px -8px 0 0; }
 .nav.bare.scrolled { border-bottom-color: transparent; }
 /* v2.0.14: nagłówek Ciała (wariant 5) */
 .bh { padding: 2px 4px 8px; }
@@ -248,6 +252,7 @@ h1, h2, h3, p { margin: 0; }
 /* Duży tytuł chowa się do paska po przewinięciu (jak w iOS) */
 .nav-title.lt { opacity: 0; transition: opacity .2s; }
 .nav.scrolled .nav-title.lt { opacity: 1; }
+.nav.bare .nav-title { display: none; } /* v2.0.19: na kartach bez paska mały tytuł nie prześwituje pod paskiem stanu (nagranie Grega) */
 .nav-left .nav-btn svg { width: 12px; height: 20px; margin-right: 4px; }
 
 /* v1.1 — mapa ciała */
@@ -275,7 +280,9 @@ h1, h2, h3, p { margin: 0; }
 .b3-card { padding-top: 8px; }
 .b3-slot { position: relative; height: 380px; margin: 0 -8px; } /* v2.0.14: 400 → 380 — nagłówek z tygodniem i skróty partii mieszczą się na ekranie */ /* v2.0.8: 440 → 400, przycisk startu mieści się na pierwszym ekranie */
 .b3-canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: grab; }
-.b3-seg { max-width: 240px; margin: 2px auto 8px; }
+.b3-seg { max-width: 192px; margin: 2px auto 8px; } /* v2.0.21 (Greg): Przód/Bok/Tył o 20% mniejszy — 240 → 192 szer., 36 → 29 wys., litery 13 → 11 */
+.b3-seg button { min-height: 25px; font-size: 11px; }
+.b3-seg::before { border-radius: 6px; }
 /* Partia pod sylwetką 3D (v1.5: stały wiersz — nie zachodzi na model ani przyciski) */
 .b3-info { height: 44px; margin: 0; /* v2.0.13: 56 + 6 → 52 + 0, napisy bliżej sylwetki */ display: flex; align-items: center; justify-content: center; }
 .b3-hint { font-size: 13px; color: var(--label-2); text-align: center; }
@@ -289,6 +296,14 @@ h1, h2, h3, p { margin: 0; }
 .b3-tx { display: flex; flex-direction: column; line-height: 1.25; }
 .b3-tx b { font-size: 15px; font-weight: 600; }
 .b3-tx span { font-size: 13px; color: var(--label-2); }
+/* v2.0.19: obwód partii po prawej (wybór Grega) — mniejsze litery, żeby wszystko mieściło się w jednym wierszu */
+.b3-tip.has-ms { gap: 8px; padding: 0 10px 0 12px; }
+.b3-tip.has-ms .b3-tx b { font-size: 14px; }
+.b3-tip.has-ms .b3-tx span { font-size: 11px; }
+.b3-tip .b3-tx b, .b3-tip .b3-tx span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b3-ms { flex: none; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
+.b3-ms b { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.b3-ms span { font-size: 11px; color: var(--label-2); }
 .b3-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--label-2); font-size: 15px; pointer-events: none; }
 .b3-flat { padding: 4px 0; }
 .credit { font-size: 11px; color: var(--label-2); }
@@ -308,6 +323,24 @@ a.sc-get { color: inherit; text-decoration: none; -webkit-touch-callout: none; }
 
 /* Kalendarz treningów (Historia) — v1.4 */
 .cal { padding: 10px 10px 12px; }
+/* v2.0.19: kalendarz w Historii przyklejony pod paskiem stanu; czarny pas nad nim i po bokach zasłania przewijaną listę */
+/* v2.0.20 (Greg): kalendarz w Historii ok. 15% niższy — mniejsze dni, pierścienie i nagłówek (strzałki dalej 44 px szerokości) */
+.cal-stick { padding: 6px 8px 8px; }
+.cal-stick .cal-head { margin-bottom: 2px; }
+.cal-stick .cal-arrow { height: 36px; }
+.cal-stick .cal-title .m { font-size: 15px; }
+.cal-stick .cal-title .c { font-size: 12px; }
+.cal-stick .cal-wd span { font-size: 11px; padding: 0 0 2px; }
+.cal-stick .cal-day { height: 39px; font-size: 14px; }
+.cal-stick .cal-day .n { width: 20px; height: 20px; line-height: 20px; }
+.cal-stick .cal-day .cr { width: 34px; height: 34px; margin: -17px 0 0 -17px; }
+.cal-stick .legend { font-size: 12px; margin-top: 2px; }
+.cal-stick .cal-today { min-height: 36px; font-size: 14px; }
+/* v2.0.20 (Greg): każdy dzień na liście pod kalendarzem jako osobny kafelek */
+.list.days { background: none; border-radius: 0; overflow: visible; display: flex; flex-direction: column; gap: 8px; }
+.list.days .list-row { background: var(--bg-elevated); border-radius: var(--radius); }
+.list.days .list-row + .list-row::before { content: none; }
+.cal-stick { position: sticky; top: calc(var(--safe-top) + 8px); z-index: 4; box-shadow: 0 -8px 0 0 #000, 0 12px 0 0 #000; /* v2.0.20: pod kalendarzem pełny czarny pas — lista nie prześwituje */ }
 .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .cal-title { text-align: center; }
 .cal-title .m { font-size: 17px; font-weight: 600; text-transform: capitalize; }

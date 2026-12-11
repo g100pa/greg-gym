@@ -29,10 +29,23 @@ function setIntensity(s, e, best) {
 // interwały ×1,5 (szybciej = mocniej). Limit 2,9 na trening: sam bieg daje najwyżej pomarańczowy (od ok. 8 km), nie czerwony.
 // Sam czas bez dystansu → ok. 6 min/km.
 const RUN_SEC = { 'Łydki': 1, 'Przód uda': 0.8, 'Tył uda': 0.6, 'Pośladki': 0.6 };
-const RUN_F = { 'run-intervals': 1.5 };
+const RUN_F = { 'run-intervals': 1.5, swim: 4 }; // v2.0.18: 1 km pływania ≈ 4 km biegu
+// v2.0.19: kardio na czas / dystans (rower, orbitrek, skakanka, wioślarz) — obciążenie z minut, nie z liczby serii:
+// ok. 25 min ≈ 1 ciężka seria głównej partii, limit jak przy biegu. Wioślarz: ok. 250 m/min.
+const CARDIO_F = { 'jump-rope': 1.5, 'elliptical': 0.8 };
+function cardioLoad(it, e) {
+  let min = 0;
+  for (const s of it.sets) if (!s.warm && setValid(s, e.type)) min += e.type === 'time' ? s.t / 60 : (s.d || 0) / 250;
+  return Math.min(2.9, (min / 25) * (CARDIO_F[e.id] || 1));
+}
+// v2.0.19: własne ćwiczenia z grupą bez sylwetki — rozkład zastępczy (wcześniej nie liczyły się wcale).
+const GROUP_SEC = {
+  'Kardio': { 'Przód uda': 0.7, 'Łydki': 0.5, 'Pośladki': 0.3 },
+  'Całe ciało': { 'Przód uda': 0.6, 'Pośladki': 0.5, Najszersze: 0.4, Klatka: 0.3, Brzuch: 0.3 },
+};
 function runLoad(it, e) {
   let km = 0;
-  for (const s of it.sets) if (!s.warm && setValid(s, 'run')) km += s.d > 0 ? s.d / 1000 : s.t / 360;
+  for (const s of it.sets) if (!s.warm && setValid(s, e.type)) km += s.d > 0 ? s.d / 1000 : s.t / (e.type === 'swim' ? 1500 : 360); // sam czas: bieg ok. 6 min/km, pływanie ok. 2:30/100 m
   return Math.min(2.9, (km / 4) * (RUN_F[e.id] || 1));
 }
 // Obciążenie partii w jednym treningu: { Klatka: 6.2, Triceps: 3.1, … } (jednostka ≈ ciężka seria robocza).
@@ -40,9 +53,15 @@ function workoutLoads(w, cache) {
   const L = {};
   for (const it of w.items) {
     const e = exById(it.exId), joint = e.sec ? 1 : 0.8;
-    if (e.type === 'run') {
+    if (RUNLIKE[e.type]) {
       const load = runLoad(it, e);
       if (load) for (const [g, f] of Object.entries(e.sec || RUN_SEC)) if (RECOVERY_H[g]) L[g] = (L[g] || 0) + load * f;
+      continue;
+    }
+    const sec = e.sec || GROUP_SEC[e.group] || {};
+    if (e.group === 'Kardio' && (e.type === 'time' || e.type === 'dist')) {
+      const load = cardioLoad(it, e);
+      if (load) for (const [g, f] of Object.entries(sec)) if (RECOVERY_H[g]) L[g] = (L[g] || 0) + load * f;
       continue;
     }
     let best = null;
@@ -54,7 +73,7 @@ function workoutLoads(w, cache) {
     for (const s of it.sets) if (!s.warm && setValid(s, e.type)) sum += setIntensity(s, e, best) * joint;
     if (!sum) continue;
     if (RECOVERY_H[e.group]) L[e.group] = (L[e.group] || 0) + sum;
-    for (const [g, f] of Object.entries(e.sec || {})) if (RECOVERY_H[g]) L[g] = (L[g] || 0) + sum * f;
+    for (const [g, f] of Object.entries(sec)) if (RECOVERY_H[g]) L[g] = (L[g] || 0) + sum * f;
   }
   return L;
 }
@@ -239,7 +258,7 @@ function bestText(e) {
   if (e.type === 'bw' && rec.maxr) return `Najwięcej ${fmt(rec.maxr.v, 0)} powt.${rec.maxw ? ` · max +${fmt(rec.maxw.v, 1)} kg` : ''}`;
   if (e.type === 'time' && rec.maxt) return `Najdłużej ${fmtTime(rec.maxt.v)}`;
   if (e.type === 'dist' && rec.maxd) return `Najdalej ${fmt(rec.maxd.v, 0)} m`;
-  if (e.type === 'run' && rec.maxd) return `Najdalej ${fmtDist(rec.maxd.v)}${rec.pace ? ` · tempo ${fmtPace(rec.pace.v)}` : ''}`;
+  if (RUNLIKE[e.type] && rec.maxd) return `Najdalej ${fmtDist(rec.maxd.v)}${rec.pace ? ` · tempo ${fmtPace(rec.pace.v, e.type)}` : ''}`;
   return '';
 }
 
@@ -258,7 +277,7 @@ function groupWeekly(g) {
         const x = W[mondayOf(w.start)] || (W[mondayOf(w.start)] = { sets: 0, vol: 0, km: 0 });
         x.sets++;
         if (e.type === 'wr') x.vol += (s.w || 0) * s.r;
-        if (e.type === 'run' && s.d > 0) x.km += s.d; // metry
+        if (RUNLIKE[e.type] && s.d > 0) x.km += s.d; // metry
       }
     }
   }

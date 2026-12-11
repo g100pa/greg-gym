@@ -94,6 +94,7 @@ window.GG_EXERCISES = [
   ['run-intervals', 'Interwały biegowe', 'Kardio', 'run'],
   ['stationary-bike', 'Rower stacjonarny', 'Kardio', 'time'],
   ['jump-rope', 'Skakanka', 'Kardio', 'time'],
+  ['swim', 'Pływanie', 'Kardio', 'swim'], // v2.0.18 (prośba Grega)
   // v1.12: popularne na siłowni (suwnica Smitha, maszyny, wyciągi)
   ['decline-bench-press', 'Wyciskanie sztangi na ławce skośnej w dół', 'Klatka', 'wr'],
   ['smith-bench-press', 'Wyciskanie na suwnicy Smitha', 'Klatka', 'wr'],
@@ -196,6 +197,7 @@ window.GG_ALIASES = {
   'cable-crunch': ['allahy'],
   'farmers-walk': ['farmer', 'spacer farmera'],
   'rowing-erg': ['wioślarz', 'ergometr'],
+  'swim': ['pływanie', 'pływałem', 'przepłynąłem', 'basen', 'pływalnia', 'kraul', 'żabka', 'grzbiet'],
   'outdoor-run': ['bieganie', 'biegałem', 'przebiegłem', 'pobiegałem', 'bieg na zewnątrz', 'jogging', 'przebieżka'],
   'treadmill': ['bieżnia', 'bieg na bieżni'],
   'run-intervals': ['interwały', 'odcinki', 'sprinty'],
@@ -292,13 +294,16 @@ window.GG_SECONDARY = {
   'power-clean': { 'Przód uda': 0.5, 'Pośladki': 0.5, 'Tył uda': 0.4, 'Kaptury i środek pleców': 0.6, 'Dolne plecy': 0.4, 'Bok i tył barków': 0.3 },
   'burpees': { 'Przód uda': 0.4, Klatka: 0.3, Brzuch: 0.3 },
   'sled-push': { 'Przód uda': 0.8, 'Pośladki': 0.5, 'Łydki': 0.4 },
-  'rowing-erg': { Najszersze: 0.4, 'Przód uda': 0.4, 'Kaptury i środek pleców': 0.3 },
+  'rowing-erg': { Najszersze: 0.8, 'Przód uda': 0.8, 'Kaptury i środek pleców': 0.6, 'Tył uda': 0.4, Biceps: 0.3 }, // v2.0.19: kardio wg minut (body.js)
   // Bieg (v1.8): obciążenie liczy body.js z kilometrów — tu tylko podział na partie nóg.
   'outdoor-run': { 'Łydki': 1, 'Przód uda': 0.8, 'Tył uda': 0.6, 'Pośladki': 0.6 },
   'treadmill': { 'Łydki': 0.9, 'Przód uda': 0.7, 'Tył uda': 0.5, 'Pośladki': 0.5 },
+  // v2.0.18: pływanie — głównie plecy i barki (obciążenie z km, jak bieg)
+  'suitcase-carry': { Przedramiona: 0.6, 'Kaptury i środek pleców': 0.4 }, // v2.0.19
+  'swim': { Najszersze: 1, 'Przód barków': 0.6, 'Bok i tył barków': 0.6, Triceps: 0.4, Klatka: 0.3 },
   'run-intervals': { 'Łydki': 1, 'Przód uda': 0.9, 'Tył uda': 0.9, 'Pośladki': 0.8 },
-  'stationary-bike': { 'Przód uda': 0.3 },
-  'jump-rope': { 'Łydki': 0.3 },
+  'stationary-bike': { 'Przód uda': 1, 'Pośladki': 0.4, 'Łydki': 0.3 },
+  'jump-rope': { 'Łydki': 1, 'Przód uda': 0.3, 'Przód barków': 0.2 },
   // v1.12
   'decline-bench-press': { Triceps: 0.5, 'Przód barków': 0.3 },
   'smith-bench-press': { Triceps: 0.5, 'Przód barków': 0.4 },
@@ -315,7 +320,7 @@ window.GG_SECONDARY = {
   'smith-squat': { 'Pośladki': 0.5, Przywodziciele: 0.4 },
   'hack-squat': { 'Pośladki': 0.4, Przywodziciele: 0.3 },
   'smith-lunge': { 'Pośladki': 0.6, Przywodziciele: 0.3 },
-  'elliptical': { 'Przód uda': 0.3, 'Pośladki': 0.2 },
+  'elliptical': { 'Przód uda': 0.7, 'Pośladki': 0.5, 'Łydki': 0.3, 'Najszersze': 0.2 },
   'single-arm-pulldown': { Biceps: 0.4 },
   'single-arm-cable-row': { 'Kaptury i środek pleców': 0.5, Biceps: 0.4 },
   'single-arm-db-bench': { Triceps: 0.4, 'Przód barków': 0.4 },
