@@ -3,7 +3,7 @@
 'use strict';
 
 const VERSION = '2.3.0';
-const BUILD = 10; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const BUILD = 11; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -656,9 +656,13 @@ function goalRow(e, g, attrs, title, sub = '') {
 }
 // Karta Trening: cele (nieosiągnięte najpierw, potem wg postępu) + „Nowy cel”.
 function goalsSection() {
-  const rows = allGoals().map(({ e, g }) => ({ e, g, gi: goalInfo(e, g) }))
-    .sort((a, b) => (!!a.gi.done - !!b.gi.done) || b.gi.pct - a.gi.pct);
-  const list = rows.length ? `<div class="list">${rows.map(({ e, g }) => goalRow(e, g, `data-a="openEx" data-id="${e.id}"`, esc(e.name), goalLabel(e, g))).join('')}</div>` : '';
+  // 2.3.0 (BUILD 11, Greg: „cele dla ćwiczenia grupuj”): jedna grupa na ćwiczenie — nazwa, pod nią jej cele (kolejność jak na ekranie ćwiczenia).
+  // Grupy: z nieosiągniętym celem najpierw (najbliższy celu na górze), potem same osiągnięte.
+  const groups = [...new Set(allGoals().map(({ e }) => e.id))].map((id) => {
+    const e = exById(id), items = goalSort(e, goalsOf(id).slice()).map((g) => ({ g, gi: goalInfo(e, g) })), open = items.filter((x) => !x.gi.done);
+    return { e, items, open: open.length, pct: open.length ? Math.max(...open.map((x) => x.gi.pct)) : 0 };
+  }).sort((a, b) => (!a.open - !b.open) || b.pct - a.pct);
+  const list = groups.map(({ e, items }) => `<div class="goal-group"><button class="gg-h" data-a="openEx" data-id="${e.id}"><span>${esc(e.name)}</span>${CHEV}</button><div class="list">${items.map(({ g }) => goalRow(e, g, `data-a="openEx" data-id="${e.id}"`, esc(goalLabel(e, g)))).join('')}</div></div>`).join('');
   return `<div class="section-h">Cele</div>${list}<button class="btn btn-tinted" data-a="goalNew">＋ Nowy cel</button>`;
 }
 

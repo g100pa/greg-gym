@@ -778,3 +778,8 @@ html.swiping-back #nav { background: var(--bg); -webkit-backdrop-filter: none; b
 .hap-tap { position: absolute; inset: 0; -webkit-tap-highlight-color: transparent; }
 .check .hap-tap { inset: -6px -2px; } /* całe pole dotyku ✓ */
 .hap-tap > input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+/* 2.3.0 (BUILD 11): cele pogrupowane wg ćwiczenia (Trening → Cele) */
+.goal-group { margin-top: 14px; }
+.goal-group:first-of-type { margin-top: 0; }
+.gg-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; padding: 6px 16px 7px; font-size: 15px; font-weight: 600; color: var(--label); }
+.gg-h svg { width: 14px; height: 14px; flex: none; color: var(--label-3); }
