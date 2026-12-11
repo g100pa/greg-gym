@@ -729,3 +729,7 @@ button.brand-card { width: 100%; text-align: left; color: inherit; font: inherit
 .brand-card .upd { flex: none; }
 .brand-card svg.chev { width: 8px; height: 13px; border-radius: 0; flex: none; margin-left: 2px; } /* reguła .brand-card svg (logo 56 px) łapała też strzałkę */
 .brand-card .upd.ok { color: var(--green, #30D158); }
+
+/* v2.2.2 (Greg): karta Ciało stała — bez przewijania i bez „gumy” iOS */
+html.no-scroll, html.no-scroll body { overflow: hidden; overscroll-behavior: none; }
+.list + .chips { margin-top: 10px; } /* „Na dziś” nie styka się ze skrótami partii */

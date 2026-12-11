@@ -208,21 +208,23 @@ function bodyMap(rs) {
     ${figure(FRONT, rs, 5, 'Przód', ABS_LINES)}${figure(BACK, rs, 175, 'Tył')}</svg>${legend()}`;
 }
 // Sylwetka 3D (body3d.js) + przyciski dla VoiceOver (płótna czytnik ekranu nie widzi).
-// v2.2.2 (Greg: „kafelek z ciałem większy, żeby Całe ciało i Kardio były jak najbliżej dołu”): sylwetka rośnie tak,
-// by skróty partii kończyły się 12 px nad paskiem kart (na każdym ekranie). Gdy nad nimi jest coś jeszcze
-// (Na dziś, przypomnienie o kopii, trwający trening) — zostaje 380 px. Wysokość w px z pomiaru, nie z vh.
-const BODY_SLOT_MIN = 380, BODY_SLOT_MAX = 620;
+// v2.2.2 (Greg: „karta Ciało stała, nie przewijalna, dostosowana do ekranu”): sylwetka dostaje całe miejsce, które
+// zostaje — ostatni element ekranu kończy się 12 px nad paskiem kart, a strona się nie przewija (klasa `no-scroll`).
+// Gdy nawet przy najmniejszej sylwetce się nie mieści (bardzo mały ekran) — zwykłe przewijanie. Wymiary z offsetTop
+// (bez przesunięć animacji wejścia) i drugi pomiar po 700 ms (pasek kart na iPhonie dochodzi po chwili). Bez vh.
+const BODY_SLOT_BASE = 380, BODY_SLOT_MIN = 230, BODY_SLOT_MAX = 640;
 function fitBodySlot(again) {
-  const slot = $('#b3-slot'), chips = $('#main .chips'), bar = $('#tabbar');
-  if (!slot || !chips || !bar) return;
+  const slot = $('#b3-slot'), main = $('#main'), bar = $('#tabbar'), last = main && main.lastElementChild;
+  if (!slot || !last || !bar) return;
   const was = slot.offsetHeight;
-  slot.style.height = BODY_SLOT_MIN + 'px';
-  // pozycja z offsetTop — bez przesunięcia z animacji wejścia (na iPhonie mierzone w trakcie wjazdu dawało ok. 25 px za mało)
-  let top = 0; for (let e = chips; e; e = e.offsetParent) top += e.offsetTop;
-  const bottom = top + chips.offsetHeight, limit = bar.getBoundingClientRect().top + window.scrollY - 12;
-  const h = Math.max(BODY_SLOT_MIN, Math.min(BODY_SLOT_MAX, Math.floor(BODY_SLOT_MIN + limit - bottom)));
+  slot.style.height = BODY_SLOT_BASE + 'px';
+  let top = 0; for (let e = last; e; e = e.offsetParent) top += e.offsetTop;
+  const bottom = top + last.offsetHeight, limit = bar.getBoundingClientRect().top + window.scrollY - 12;
+  const want = Math.floor(BODY_SLOT_BASE + limit - bottom), fits = want >= BODY_SLOT_MIN;
+  const h = Math.max(BODY_SLOT_MIN, Math.min(BODY_SLOT_MAX, want));
   slot.style.height = h + 'px';
-  // drugi pomiar po ułożeniu ekranu (pasek kart na iPhonie, czcionki) — sylwetka przerysowana tylko przy zmianie
+  document.documentElement.classList.toggle('no-scroll', fits);
+  if (fits) window.scrollTo(0, 0);
   if (!again) setTimeout(() => { if (slot.isConnected) fitBodySlot(true); }, 700);
   else if (h !== was) window.dispatchEvent(new Event('resize'));
 }
@@ -258,13 +260,12 @@ VIEWS.body = () => {
   b += bodyHead() + installHint() + backupBanner(); // v2.0.14: logo i tydzień na górze
   const use3d = typeof Body3D !== 'undefined' && Body3D.ok();
   b += use3d ? body3dCard(rs) : `<div class="card">${bodyMap(rs)}</div>`;
-  const extra = ['Całe ciało', 'Kardio', 'Inne'].filter((g) => [...exMap().values()].some((e) => e.group === g));
   // v1.7: bez przycisku mikrofonu — dyktuje się w polu na górze ekranu treningu.
   // v2.0.8: główny przycisk zaraz pod sylwetką (był pod linią ekranu), skróty partii niżej
   b += S.active ? '<button class="btn btn-tinted" data-a="tab" data-tab="workout">Wróć do treningu</button>' : '<button class="btn btn-primary" data-a="startFromBody">Rozpocznij trening</button>';
   if (!S.active) b += todayPlanList(rs); // v1.16: dzień planu na dziś — Start od razu z ekranu Ciało
-  b += `<div class="chips">${extra.map((g) => `<button class="chip" data-a="group" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>`;
-  b += neglectedList();
+  // v2.2.2 (Greg): bez skrótów Całe ciało / Kardio — ćwiczenia z tych grup są w karcie Ćwiczenia
+  // v2.2.2 (Greg): Ciało bez przewijania — „Najdłużej nietrenowane” na karcie Trening
   // v2.0.13 (Greg): bez napisu „Ciało” i bez pustego paska u góry — sylwetka i „Rozpocznij trening” wyżej
   return { title: '', bare: true, body: b, after: use3d ? () => { fitBodySlot(); Body3D.mount($('#b3-slot'), rs, regenFrom()); } : null };
 };

@@ -3,7 +3,7 @@
 'use strict';
 
 const VERSION = '2.2.2';
-const BUILD = 7; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const BUILD = 9; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -1003,6 +1003,7 @@ function push(v) { nav.stacks[nav.tab].push(v); navAnim = 'push'; render(true); 
 function back() { nav.stacks[nav.tab].pop(); navAnim = 'pop'; render(true); }
 
 function render(scrollTop = false) {
+  document.documentElement.classList.remove('no-scroll'); // v2.2.2: tylko Ciało jest bez przewijania (włącza fitBodySlot)
   if (scr) scHide(true); // v2.0.2
   swp = null; swOpenEl = null;
   const v = cur();
@@ -1431,6 +1432,7 @@ function workoutHome() {
     b += weekPRSection(wk.ws);
     const gv = groupVolume(wk.ws).filter((r) => !['Kardio', 'Inne', 'Całe ciało'].includes(r.g)); // v2.0.8: tylko mięśnie (kardio ma kafelek Dystans)
     if (gv.length) b += `<div class="section-h">Partie w tym tygodniu</div>${groupVolList(gv)}`;
+    b += neglectedList(); // v2.2.2: przeniesione z Ciała — karta Ciało stała, bez przewijania (Greg)
     b += `<div class="section-h">Powtórz trening</div><div class="list">${uniqueRecent(4).map((w) => `<div class="list-row"><button class="grow" style="text-align:left;min-width:0" data-a="openW" data-id="${w.id}"><div class="t">${esc(wTitle(w))}</div><div class="s">${esc(DF.day.format(w.start))} · ${w.items.length} ${plural(w.items.length, 'ćwiczenie', 'ćwiczenia', 'ćwiczeń')}</div></button><button class="row-btn" data-a="repeat" data-id="${w.id}">Powtórz</button></div>`).join('')}</div>`;
     b += `<p class="section-f">Ostatni trening: ${daysAgoText(S.workouts[0].start)}.</p>`;
   }
