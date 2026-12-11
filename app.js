@@ -3,7 +3,7 @@
 'use strict';
 
 const VERSION = '2.3.0';
-const BUILD = 9; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const BUILD = 10; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -172,21 +172,47 @@ function cleanDbn(o) { // v1.12.2: sprzęt w kalkulatorze: 0 sztanga, 1 hantel, 
 const GOAL_RUN = [['b1k', '1 km', 1000], ['b5k', '5 km', 5000], ['b10k', '10 km', 10000]];
 const GOAL_SWIM = [['s100', '100 m', 100], ['s400', '400 m', 400], ['s1k', '1 km', 1000]]; // v2.0.18
 const goalDists = (t) => (t === 'swim' ? GOAL_SWIM : GOAL_RUN);
+// 2.3.0 (BUILD 10, Greg: „kilka celów na ćwiczenie”): S.goals[exId] = LISTA celów (każdy z własnym `i`); stary zapis (jeden obiekt) → lista z jednym celem.
+const newGid = () => Math.random().toString(36).slice(2, 8);
 function cleanGoals(o) {
   const out = {}, ok = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
-  if (o && typeof o === 'object') for (const [id, g] of Object.entries(o)) {
-    if (!g || typeof g !== 'object') continue;
+  if (o && typeof o === 'object') for (const [id, arr] of Object.entries(o)) {
+    const list = [], seen = new Set();
+    for (const g of (Array.isArray(arr) ? arr : [arr]).slice(0, 12)) {
+      const x = cleanGoal(g, ok);
+      if (!x) continue;
+      if (typeof g.i === 'string' && /^[a-z0-9]{1,10}$/.test(g.i) && !seen.has(g.i)) x.i = g.i; else x.i = newGid();
+      seen.add(x.i); list.push(x);
+    }
+    if (list.length) out[String(id)] = list;
+  }
+  return out;
+}
+function cleanGoal(g, ok) {
+  {
+    if (!g || typeof g !== 'object') return null;
     const x = {};
     if (ok(g.w, 0, 1000)) x.w = g.w;
     if (ok(g.r, 1, 1000)) x.r = Math.round(g.r);
     if (ok(g.t, 1, 864e2)) x.t = Math.round(g.t);
     if (ok(g.d, 1, 1e6)) x.d = Math.round(g.d);
     if ([...GOAL_RUN, ...GOAL_SWIM].some((z) => z[0] === g.k)) x.k = g.k;
-    if (!(x.r || x.t || x.d || x.w > 0)) continue;
+    if (!(x.r || x.t || x.d || x.w > 0)) return null;
     if (/^\d{4}-\d{2}-\d{2}$/.test(g.at)) x.at = g.at;
-    out[String(id)] = x;
+    return x;
   }
-  return out;
+}
+const goalsOf = (id) => S.goals[id] || [];
+const allGoals = () => Object.entries(S.goals).filter(([id]) => exMap().has(id)).flatMap(([id, l]) => l.map((g) => ({ e: exById(id), g })));
+// Ten sam „slot” = ten sam cel w innym zapisie: ciężar × te same powtórzenia, te same powtórzenia z masą ciała, ten sam dystans biegu/pływania.
+function goalSameSlot(e, a, b) {
+  if (e.type === 'wr' || e.type === 'bw') return (a.r || 1) === (b.r || 1) && (e.type === 'wr' || (a.w || 0) === (b.w || 0));
+  if (e.type === 'run' || e.type === 'swim') return a.k === b.k;
+  return false;
+}
+function goalSort(e, list) {
+  const key = (g) => (e.type === 'wr' || e.type === 'bw' ? (g.r || 1) * 1e4 + (g.w || 0) : e.type === 'run' || e.type === 'swim' ? (goalDists(e.type).find((z) => z[0] === g.k) || [0, 0, 0])[2] : (g.t || g.d || 0));
+  return list.sort((a, b) => key(a) - key(b));
 }
 function cleanBars(o) {
   const out = {};
@@ -630,7 +656,7 @@ function goalRow(e, g, attrs, title, sub = '') {
 }
 // Karta Trening: cele (nieosiągnięte najpierw, potem wg postępu) + „Nowy cel”.
 function goalsSection() {
-  const rows = Object.entries(S.goals).filter(([id]) => exMap().has(id)).map(([id, g]) => { const e = exById(id); return { e, g, gi: goalInfo(e, g) }; })
+  const rows = allGoals().map(({ e, g }) => ({ e, g, gi: goalInfo(e, g) }))
     .sort((a, b) => (!!a.gi.done - !!b.gi.done) || b.gi.pct - a.gi.pct);
   const list = rows.length ? `<div class="list">${rows.map(({ e, g }) => goalRow(e, g, `data-a="openEx" data-id="${e.id}"`, esc(e.name), goalLabel(e, g))).join('')}</div>` : '';
   return `<div class="section-h">Cele</div>${list}<button class="btn btn-tinted" data-a="goalNew">＋ Nowy cel</button>`;
@@ -1283,8 +1309,8 @@ const VIEWS = {
   exercise(v) {
     const e = exById(v.id), type = e.type, rec = records(e.id, type), hist = exHistory(e.id);
     let b = `<p class="subtitle">${esc(e.group)} · ${esc(TYPES[type].label)}${e.custom ? ' · własne' : ''}</p>`;
-    const goal = S.goals[e.id], ga = `data-a="goalEdit" data-id="${e.id}"`; // v1.16: cel
-    b += `<div class="list">${!RUNLIKE[type] ? `<button class="list-row" data-a="setupEdit" data-id="${e.id}"><div class="grow"><div class="t">Ustawienia maszyny</div>${S.setup[e.id] ? `<div class="s">${esc(S.setup[e.id])}</div>` : ''}</div>${CHEV}</button>` : ''}${goal ? goalRow(e, goal, ga, `Cel: ${esc(goalLabel(e, goal))}`) : `<button class="list-row" ${ga}><div class="grow"><div class="t">Cel</div></div><div class="v muted">Ustaw</div>${CHEV}</button>`}</div>`; // v1.12
+    const goals = goalsOf(e.id); // v1.16: cele (od 2.3.0 kilka na ćwiczenie)
+    b += `<div class="list">${!RUNLIKE[type] ? `<button class="list-row" data-a="setupEdit" data-id="${e.id}"><div class="grow"><div class="t">Ustawienia maszyny</div>${S.setup[e.id] ? `<div class="s">${esc(S.setup[e.id])}</div>` : ''}</div>${CHEV}</button>` : ''}${goals.map((g) => goalRow(e, g, `data-a="goalEdit" data-id="${e.id}" data-gid="${g.i}"`, `Cel: ${esc(goalLabel(e, g))}`)).join('')}${goals.length ? '' : `<button class="list-row" data-a="goalEdit" data-id="${e.id}"><div class="grow"><div class="t">Cel</div></div><div class="v muted">Ustaw</div>${CHEV}</button>`}</div>${goals.length ? `<button class="btn btn-tinted" data-a="goalEdit" data-id="${e.id}">＋ Dodaj cel</button>` : ''}`; // v1.12
     if (!hist.length) {
       b += emptyState('results', 'Brak wyników');
     } else {
@@ -1302,7 +1328,8 @@ const VIEWS = {
       if (rest.some((d) => !(d[4] && d[4].includes('opt')) || rec[d[0]])) b += `<div class="section-h">Rekordy</div><div class="kv">${rest.filter((d) => !(d[4] && d[4].includes('opt')) || rec[d[0]]).map(([k, label, , unit]) => `<div class="tile"><div class="k">${label}</div><div class="v">${rec[k] ? esc(fmtVal(rec[k].v, unit, rec[k].s, type)) : '—'}</div><div class="d">${rec[k] ? esc(DF.dayY.format(rec[k].t)) : '&nbsp;'}</div></div>`).join('')}</div>`; // v2.2.0: bez rekordu z góry
       const defs = CHART[type].filter((d) => d[4] !== 'kgp' || S.body.length), m = defs.find((d) => d[0] === ui.metric[e.id]) || defs[0]; // v2.0.10: 1RM z dociążeniem tylko z wagą ciała
       const seg = defs.length > 1 ? `<div class="seg" role="tablist">${defs.map((d) => `<button class="${d === m ? 'on' : ''}" role="tab" aria-selected="${d === m}" data-a="metric" data-id="${e.id}" data-k="${d[0]}">${d[1]}</button>`).join('')}</div>` : '';
-      const gm = goal && goalMetric(e, goal), gLine = gm && gm.k === m[0] && !goalDoneW(e, goal) ? gm.target : null;
+      const gts = goals.map((g) => ({ gm: goalMetric(e, g), g })).filter(({ gm, g }) => gm.k === m[0] && !goalDoneW(e, g)).map(({ gm }) => ({ v: gm.target, lo: gm.lo })), // 2.3.0: z kilku celów jeden — najbliższy
+        gLine = gts.length ? (gts[0].lo ? Math.max(...gts.map((x) => x.v)) : Math.min(...gts.map((x) => x.v))) : null;
       b += `<div class="section-h">Postęp</div><div class="card">${seg}${chart(series(e.id, m), m[4], 'Najlepiej', m[3] === 'min', gLine)}</div>`;
       b += `<div class="section-h">Historia</div><div class="list">${hist.slice(0, 30).map(({ w, sets }) => `<button class="list-row" data-a="openW" data-id="${w.id}"><div class="grow"><div class="t">${esc(DF.day.format(w.start))}</div><div class="sets-ro">${setsText(sets, type)}</div></div>${CHEV}</button>`).join('')}</div>`;
     }
@@ -2145,7 +2172,7 @@ const SHEETS = {
     <div class="sheet-head"><button class="nav-btn" data-a="closeSheet" style="justify-self:start">Anuluj</button><h2>Cel</h2><button class="nav-btn bold" data-a="goalSave" style="justify-self:end">Zapisz</button></div>
     <p class="subtitle" style="margin:0 4px 10px">${esc(e.name)}</p>${body}
     ${now ? `<p class="small muted" style="margin:0 4px 12px">${esc(now)}</p>` : ''}
-    ${S.goals[e.id] ? '<button class="btn btn-danger" data-a="goalDel">Usuń cel</button>' : ''}</div>`;
+    ${sheet.gid ? '<button class="btn btn-danger" data-a="goalDel">Usuń cel</button>' : ''}</div>`;
   },
 
   exform: () => {
@@ -2268,7 +2295,7 @@ const SHEETS = {
     const w = S.workouts.find((x) => x.id === sheet.id);
     if (!w) return '';
     const st = wStats(w), prs = (w.prs || []).map(prLabel);
-    const goals = Object.entries(S.goals).map(([id, g]) => [exById(id), g]).filter(([e, g]) => w.items.some((it) => it.exId === e.id) && goalDoneW(e, g) === w); // v1.16
+    const goals = allGoals().map(({ e, g }) => [e, g]).filter(([e, g]) => w.items.some((it) => it.exId === e.id) && goalDoneW(e, g) === w); // v1.16
     // v2.0.1: ten trening domknął cel tygodnia? (dzień, którego wcześniej nie było, i liczba dni dobiła do celu)
     const wa = weekStart(), wd = w.start >= wa ? weekDays(wa) : null, wn = wd ? wd.size : 0;
     const wkDone = wd && wn >= S.weekGoal && !S.workouts.some((x) => x !== w && isoOf(x.start) === isoOf(w.start)) && wn - 1 < S.weekGoal;
@@ -3448,7 +3475,11 @@ const ACTIONS = {
   },
   // v1.16: cele
   goalNew() { openSheet({ type: 'picker', sel: [], q: '', goal: true }); },
-  goalEdit(d) { const g = S.goals[d.id]; openSheet({ type: 'goal', exId: d.id, g: g ? { ...g } : null, k: (g && g.k) || goalDists(exById(d.id).type)[1][0] }); },
+  goalEdit(d) { // d.gid = istniejący cel; bez niego — nowy (dla biegu/pływania domyślnie pierwszy dystans bez celu)
+    const e = exById(d.id), g = d.gid ? goalsOf(d.id).find((x) => x.i === d.gid) : null, L = goalDists(e.type);
+    const free = L.find(([k]) => !goalsOf(d.id).some((x) => x.k === k)) || L[1];
+    openSheet({ type: 'goal', exId: d.id, gid: g ? g.i : null, g: g ? { ...g } : null, k: (g && g.k) || free[0] });
+  },
   goalRun(d) { goalRead(); sheet.k = d.k; renderSheet(); },
   goalSave() {
     const e = exById(sheet.exId), g = goalRead();
@@ -3460,12 +3491,20 @@ const ACTIONS = {
     else if (e.type === 'dist') x = g.d > 0 ? { d: Math.round(g.d) } : bad('Wpisz dystans');
     else x = g.t > 0 ? { k: sheet.k, t: Math.round(g.t) } : bad('Wpisz czas');
     if (!x) return;
-    x.at = (S.goals[e.id] && S.goals[e.id].at) || todayISO();
-    S.goals[e.id] = x; save(); closeSheet(); render(); toast('Cel zapisany');
+    const list = (S.goals[e.id] || []).slice(), old = sheet.gid && list.find((y) => y.i === sheet.gid);
+    x.at = (old && old.at) || todayISO();
+    x.i = old ? old.i : newGid();
+    // ten sam cel w innym zapisie (np. te same powtórzenia, ten sam dystans) zastępuje poprzedni, zamiast dublować
+    const rest = list.filter((y) => y.i !== x.i && !goalSameSlot(e, y, x));
+    S.goals[e.id] = goalSort(e, [...rest, x]); save(); closeSheet(); render(); toast('Cel zapisany');
   },
   goalDel() {
-    const id = sheet.exId;
-    ask('Usunąć cel?', 'Usuń cel', () => { delete S.goals[id]; save(); render(); });
+    const id = sheet.exId, gid = sheet.gid;
+    ask('Usunąć cel?', 'Usuń cel', () => {
+      const l = (S.goals[id] || []).filter((y) => y.i !== gid);
+      if (l.length) S.goals[id] = l; else delete S.goals[id];
+      save(); render();
+    });
   },
   eqSet(d) { S.dbn[sheet.exId] = +d.v; save(); renderSheet(); },
   weekGoal() { openSheet({ type: 'weekgoal' }); }, // v2.0.1
