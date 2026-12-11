@@ -278,6 +278,30 @@ void main() {
     cols.set(TH.base, SKIN * 3);
   }
 
+  // v2.2.0 (Greg): kolory regeneracji przechodzą płynnie od stanu sprzed doby do dziś (1,2 s);
+  // partia, która dziś się zmęczyła (gorszy stan niż wczoraj), raz jaśnieje.
+  const RANK = { green: 0, orange: 1, red: 2 };
+  let colT = null;
+  function fadeFrom(from, rs) {
+    const to = Float32Array.from(cols);
+    setColors(from);
+    const a = Float32Array.from(cols);
+    setColors(rs);
+    const hot = GROUPS.map((g) => RANK[(rs[g] || { st: 'green' }).st] > RANK[(from[g] || { st: 'green' }).st]);
+    if (GROUPS.every((g, i) => !hot[i] && a.slice((i + 1) * 3, (i + 2) * 3).every((v, k) => Math.abs(v - to[(i + 1) * 3 + k]) < 1e-3))) return;
+    const t0 = performance.now() + 350, D = 1200;
+    if (colT) cancelAnimationFrame(colT);
+    const step = (now) => {
+      const k = Math.min(1, Math.max(0, (now - t0) / D)), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      for (let i = 0; i < cols.length; i++) cols[i] = a[i] + (to[i] - a[i]) * e;
+      const glow = Math.sin(Math.PI * Math.min(1, Math.max(0, (now - t0 - D * .7) / 700))) * .22; // jedno pulsowanie po przejściu
+      if (glow > 0) GROUPS.forEach((g, i) => { if (hot[i]) for (let c = 0; c < 3; c++) { const j = (i + 1) * 3 + c; cols[j] += (1 - cols[j]) * glow; } });
+      draw();
+      if (now < t0 + D + 700 && canvas.isConnected) colT = requestAnimationFrame(step); else { colT = null; cols.set(to); draw(); }
+    };
+    colT = requestAnimationFrame(step);
+  }
+
   // ---------- Wybór partii (osobny obraz z numerami partii, odczyt piksela) ----------
   let fbo = null, fboW = 0, fboH = 0, rbC = null, rbD = null;
   function pick(clientX, clientY) {
@@ -379,8 +403,8 @@ void main() {
     if (more) raf = requestAnimationFrame(step); else lastT = 0;
   }
   function set(key, v) { if (key === 'yaw') yaw = v; else if (key === 'pitch') pitch = v; else if (key === 'zoom') zoom = v; else if (key === 'panX') panX = v; else panY = v; }
-  function animate(to, dur = 550) {
-    if (to.yaw !== undefined) {
+  function animate(to, dur = 550, raw = false) {
+    if (to.yaw !== undefined && !raw) {
       let d = (to.yaw - yaw) % (2 * Math.PI);
       if (d > Math.PI) d -= 2 * Math.PI;
       if (d < -Math.PI) d += 2 * Math.PI;
@@ -484,10 +508,12 @@ void main() {
   return {
     ok: init,
     // Wkłada (zawsze to samo) płótno w miejsce z widoku, wczytuje model przy pierwszym razie i rysuje z kolorami regeneracji.
-    mount(slot, rs) {
+    mount(slot, rs, from) {
       if (!slot || !init()) return false;
       slotEl = slot; infoEl = slot.parentNode ? slot.parentNode.querySelector('.b3-info') : null;
+      if (colT && !from) { cancelAnimationFrame(colT); colT = null; }
       setColors(rs);
+      if (from) fadeFrom(from, rs);
       if (failed) { slot.outerHTML = `<div class="b3-flat">${bodyMap(lastRs)}</div>`; return false; }
       slot.appendChild(canvas);
       sel = -1;
@@ -498,7 +524,16 @@ void main() {
       if (model) start(); else load().then(() => { if (model) start(); });
       return true;
     },
-    turn(target) { hideTip(); animate({ yaw: target, pitch: 0 }); },
+    turn(target) {
+      // v2.1.0 (Greg): przyciski zawsze obracają ciało w lewo (przód odwraca się na lewo ekranu, −90° na krok):
+      // Przód → Bok (lewy profil) → Tył → Bok (drugi profil) → Przód. „Bok” bierze profil, do którego dojdzie obrót w lewo.
+      const Q = Math.PI / 2, TAU = 2 * Math.PI;
+      if (Math.abs(target - Q) < 1e-6) { const c = Math.cos(yaw); target = c > 0.05 ? -Q : c < -0.05 ? Q : Math.sin(yaw) > 0 ? Q : -Q; }
+      let d = (target - yaw) % TAU;
+      if (d > 1e-6) d -= TAU;
+      if (Math.abs(d) < 1e-6) d = 0;
+      hideTip(); animate({ yaw: yaw + d, pitch: 0 }, 450 + 200 * Math.abs(d) / Q, true);
+    },
     groups: GROUPS,
     _debug: { theme: (k) => { TH = THEMES[k] || TH; setColors(lastRs); draw(); }, pick, select, state: () => ({ yaw, pitch, zoom, panX, panY }), cut: (z) => { CUT = z; draw(); }, view: (v) => { if ('yaw' in v) yaw = v.yaw; if ('pitch' in v) pitch = v.pitch; if ('zoom' in v) zoom = v.zoom; if ('panX' in v) panX = v.panX; if ('panY' in v) panY = v.panY; vel = 0; tween = null; draw(); } },
   };

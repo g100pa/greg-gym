@@ -248,7 +248,13 @@ VIEWS.body = () => {
   b += `<div class="chips">${extra.map((g) => `<button class="chip" data-a="group" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>`;
   b += neglectedList();
   // v2.0.13 (Greg): bez napisu „Ciało” i bez pustego paska u góry — sylwetka i „Rozpocznij trening” wyżej
-  return { title: '', bare: true, body: b, after: use3d ? () => Body3D.mount($('#b3-slot'), rs) : null };
+  return { title: '', bare: true, body: b, after: use3d ? () => Body3D.mount($('#b3-slot'), rs, regenFrom()) : null };
+};
+// v2.2.0: przejście kolorów „wczoraj → dziś” raz na uruchomienie aplikacji (nie przy każdym wejściu na Ciało).
+function regenFrom() {
+  if (sessionStorage.getItem('gg.regen') || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return null;
+  sessionStorage.setItem('gg.regen', '1');
+  return recoveryStatus(Date.now() - 864e5);
 };
 
 function bestText(e) {
@@ -316,6 +322,7 @@ VIEWS.group = (v) => {
     b += '<p class="section-f" style="margin:-4px 4px 4px">Szacunek, nie diagnoza.</p>';
   }
   b += groupChartCard(g);
+  if (typeof groupMeasCard === 'function') b += groupMeasCard(g); // v2.0.23 (wybór Grega)
   const counts = usageCounts();
   const all = [...exMap().values()].filter((e) => e.group === g);
   const used = all.filter((e) => counts[e.id]).sort((a, c) => counts[c.id] - counts[a.id]);
@@ -329,5 +336,5 @@ VIEWS.group = (v) => {
 Object.assign(ACTIONS, {
   group(d) { push({ view: 'group', g: d.g }); },
   goWorkout() { nav.tab = 'workout'; nav.stacks.workout = []; render(true); },
-  startFromBody() { nav.tab = 'workout'; nav.stacks.workout = []; ACTIONS.start({}); },
+  startFromBody(d, el) { nav.tab = 'workout'; nav.stacks.workout = []; ACTIONS.start({}, el); },
 });

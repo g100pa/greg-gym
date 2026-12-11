@@ -219,9 +219,10 @@ const VOICE_HINT = '';
 
 function voiceFieldHtml() {
   const txt = ui.vtext || '';
-  return `<div class="card voice-card"><textarea id="voice-text" class="note voice-field" data-f="voice" rows="1"
-    placeholder="🎤 Np. przysiad 100 kg 5 razy" enterkeyhint="done"
-    autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Powiedz albo wpisz, co zrobiłeś">${esc(txt)}</textarea>
+  // v2.2.0 (Greg): mikrofon (ikona, bez emoji) + fala, gdy przybywa tekst z dyktowania; po zapisie zielony ✓
+  return `<div class="card voice-card"><div class="vc-row"><span class="vc-ic" aria-hidden="true"><svg class="vc-mic" viewBox="0 0 16 16"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15"/></svg><svg class="vc-ok" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg></span><span class="vc-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><textarea id="voice-text" class="note voice-field" data-f="voice" rows="1"
+    placeholder="Np. przysiad 100 kg 5 razy" enterkeyhint="done"
+    autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Powiedz albo wpisz, co zrobiłeś">${esc(txt)}</textarea></div>
     <div id="voice-out"${txt ? '' : ' class="hidden"'}><div id="voice-preview">${txt ? voicePreviewHtml(parseVoice(txt)) : ''}</div>
     <p class="small muted" id="voice-hint">${VOICE_HINT}</p></div></div>`;
 }
@@ -285,6 +286,16 @@ function voiceCommit(res) {
   // Przerwa rusza też po zapisie głosem — chwilę później i bez włączania dźwięku w trakcie dyktowania.
   if (lastItem) setTimeout(() => { if (S.active && S.active.items.includes(lastItem) && !S.active.rest) startRest(lastItem, lastSet, false); }, 600);
   toast(`Zapisano: ${names.join('; ')}`, { a: 'voiceUndo', label: 'Cofnij' });
+  const vc = document.querySelector('.voice-card'); // v2.2.0: zielony ✓ po zapisie
+  if (vc) { vc.classList.add('saved'); setTimeout(() => vc.isConnected && vc.classList.remove('saved'), 1400); }
+}
+// v2.2.0: strona nie słyszy mikrofonu (dyktuje klawiatura iPhone'a) — fala gra, gdy w polu przybywa tekst, i gaśnie 0,9 s po ostatniej zmianie.
+let hearT = null;
+function voiceHear(ta) {
+  const vc = ta.closest('.voice-card');
+  if (!vc) return;
+  vc.classList.add('hearing');
+  clearTimeout(hearT); hearT = setTimeout(() => vc.classList.remove('hearing'), 900);
 }
 
 Object.assign(ACTIONS, {
@@ -297,6 +308,7 @@ document.addEventListener('input', (ev) => {
   if (ev.target.id !== 'voice-text') return;
   ui.vtext = ev.target.value;
   autosize(ev.target);
+  voiceHear(ev.target);
   voiceUpdate(true);
 });
 document.addEventListener('keydown', (ev) => {
