@@ -64,16 +64,17 @@ h1, h2, h3, p { margin: 0; }
 .nav.bare.scrolled { border-bottom-color: transparent; }
 /* v2.0.14: nagłówek Ciała (wariant 5) */
 .bh { padding: 2px 4px 8px; }
-.bh-top { display: flex; align-items: center; gap: 10px; height: 36px; }
+.bh-top { display: flex; align-items: center; gap: 10px; height: 44px; } /* v2.2.2 (Greg): dni tygodnia w wierszu z logo — Całe ciało/Kardio wyżej */
 .bh-name { font-family: var(--font-round); font-weight: 700; font-size: 26px; margin: 0; }
-.bh-week { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 6px; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; }
-.bh-days { display: flex; gap: 6px; }
-.bh-days span { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--label-2); }
-.bh-days i { display: block; width: 22px; height: 22px; border-radius: 11px; background: var(--fill); }
-.bh-days .on i { background: linear-gradient(135deg, #D4FF3B, #30D158); }
+.bh-week { display: flex; align-items: center; gap: 8px; margin-left: auto; min-height: 44px; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; }
+.bh-days { display: flex; gap: 4px; position: relative; top: 3px; } /* Greg: dni nieco niżej — optycznie na środku logo */
+.bh-days span { display: block; }
+.bh-days i { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; background: var(--fill); font-style: normal; font-size: 9px; font-weight: 600; letter-spacing: -.2px; color: var(--label-2); }
+.bh-days .on i { background: linear-gradient(135deg, #D4FF3B, #30D158); color: #0B0B0B; }
 .bh-days .today i { box-shadow: inset 0 0 0 2px var(--accent); }
-.bh-days .today { color: var(--label); }
-.bh-pill { background: var(--fill); border-radius: 16px; padding: 6px 12px; font-size: 14px; color: var(--label-2); }
+.bh-days .today i { color: var(--label); }
+.bh-days .today.on i { color: #0B0B0B; }
+.bh-pill { font-size: 13px; color: var(--label-2); white-space: nowrap; position: relative; top: 3px; }
 .bh-pill b { color: var(--label); }
 .bh-week.done .bh-pill { color: var(--green); }
 #main.enter .bh-days .on i { animation: pop .45s var(--ease-spring) both; animation-delay: calc(var(--k, 0) * 40ms + 300ms); }

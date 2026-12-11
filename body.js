@@ -208,6 +208,18 @@ function bodyMap(rs) {
     ${figure(FRONT, rs, 5, 'Przód', ABS_LINES)}${figure(BACK, rs, 175, 'Tył')}</svg>${legend()}`;
 }
 // Sylwetka 3D (body3d.js) + przyciski dla VoiceOver (płótna czytnik ekranu nie widzi).
+// v2.2.2 (Greg: „kafelek z ciałem większy, żeby Całe ciało i Kardio były jak najbliżej dołu”): sylwetka rośnie tak,
+// by skróty partii kończyły się 12 px nad paskiem kart (na każdym ekranie). Gdy nad nimi jest coś jeszcze
+// (Na dziś, przypomnienie o kopii, trwający trening) — zostaje 380 px. Wysokość w px z pomiaru, nie z vh.
+const BODY_SLOT_MIN = 380, BODY_SLOT_MAX = 620;
+function fitBodySlot() {
+  const slot = $('#b3-slot'), chips = $('#main .chips'), bar = $('#tabbar');
+  if (!slot || !chips || !bar) return;
+  slot.style.height = BODY_SLOT_MIN + 'px';
+  const bottom = chips.getBoundingClientRect().bottom + window.scrollY, limit = bar.getBoundingClientRect().top - 12;
+  const h = Math.max(BODY_SLOT_MIN, Math.min(BODY_SLOT_MAX, Math.floor(BODY_SLOT_MIN + limit - bottom)));
+  slot.style.height = h + 'px';
+}
 function body3dCard(rs) {
   const turn = [['Przód', 0], ['Bok', 90], ['Tył', 180]].map(([l, y]) => `<button data-a="b3turn" data-y="${y}">${l}</button>`).join('');
   const sr = Object.keys(RECOVERY_H).map((g) => `<button data-a="group" data-g="${esc(g)}">${esc(g)}: ${ST[rs[g].st].label}</button>`).join('');
@@ -248,7 +260,7 @@ VIEWS.body = () => {
   b += `<div class="chips">${extra.map((g) => `<button class="chip" data-a="group" data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>`;
   b += neglectedList();
   // v2.0.13 (Greg): bez napisu „Ciało” i bez pustego paska u góry — sylwetka i „Rozpocznij trening” wyżej
-  return { title: '', bare: true, body: b, after: use3d ? () => Body3D.mount($('#b3-slot'), rs, regenFrom()) : null };
+  return { title: '', bare: true, body: b, after: use3d ? () => { fitBodySlot(); Body3D.mount($('#b3-slot'), rs, regenFrom()); } : null };
 };
 // v2.2.0: przejście kolorów „wczoraj → dziś” raz na uruchomienie aplikacji (nie przy każdym wejściu na Ciało).
 function regenFrom() {

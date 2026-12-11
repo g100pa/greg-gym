@@ -3,7 +3,7 @@
 'use strict';
 
 const VERSION = '2.2.2';
-const BUILD = 3; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const BUILD = 6; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -1383,11 +1383,11 @@ function bodyHead() {
   const a = weekStart(), goal = S.weekGoal || 3, days = weekDays(a), n = days.size, done = n >= goal, today = todayISO();
   const dots = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd'].map((l, i) => {
     const d = isoOf(a + i * 86400e3 + 12 * 3600e3);
-    return `<span class="${days.has(d) ? 'on' : ''}${d === today ? ' today' : ''}" style="--k:${i}"><i></i>${l}</span>`;
+    return `<span class="${days.has(d) ? 'on' : ''}${d === today ? ' today' : ''}" style="--k:${i}"><i>${l}</i></span>`;
   }).join('');
   const word = goal === 1 ? 'dnia' : 'dni';
-  return `<div class="bh"><div class="bh-top">${logoSvg('bh-g', 34)}<h1 class="bh-name">Siłka</h1></div>
-    <button class="bh-week${done ? ' done' : ''}" data-a="weekGoal" aria-label="Ten tydzień: ${n} z ${goal} ${word}${done ? ', cel zrobiony' : ''}. Zmień cel"><span class="bh-days" aria-hidden="true">${dots}</span><span class="bh-pill" aria-hidden="true">${done ? '✓ ' : ''}<b>${n} z ${goal}</b></span></button></div>`;
+  return `<div class="bh"><div class="bh-top">${logoSvg('bh-g', 34)}<h1 class="bh-name">Siłka</h1>
+    <button class="bh-week${done ? ' done' : ''}" data-a="weekGoal" aria-label="Ten tydzień: ${n} z ${goal} ${word}${done ? ', cel zrobiony' : ''}. Zmień cel"><span class="bh-days" aria-hidden="true">${dots}</span><span class="bh-pill" aria-hidden="true">${done ? '✓ ' : ''}<b>${n} z ${goal}</b></span></button></div></div>`;
 }
 function weekRing() {
   const a = weekStart(), goal = S.weekGoal || 3, days = weekDays(a), n = days.size, done = n >= goal, today = todayISO();
