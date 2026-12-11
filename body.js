@@ -212,13 +212,19 @@ function bodyMap(rs) {
 // by skróty partii kończyły się 12 px nad paskiem kart (na każdym ekranie). Gdy nad nimi jest coś jeszcze
 // (Na dziś, przypomnienie o kopii, trwający trening) — zostaje 380 px. Wysokość w px z pomiaru, nie z vh.
 const BODY_SLOT_MIN = 380, BODY_SLOT_MAX = 620;
-function fitBodySlot() {
+function fitBodySlot(again) {
   const slot = $('#b3-slot'), chips = $('#main .chips'), bar = $('#tabbar');
   if (!slot || !chips || !bar) return;
+  const was = slot.offsetHeight;
   slot.style.height = BODY_SLOT_MIN + 'px';
-  const bottom = chips.getBoundingClientRect().bottom + window.scrollY, limit = bar.getBoundingClientRect().top - 12;
+  // pozycja z offsetTop — bez przesunięcia z animacji wejścia (na iPhonie mierzone w trakcie wjazdu dawało ok. 25 px za mało)
+  let top = 0; for (let e = chips; e; e = e.offsetParent) top += e.offsetTop;
+  const bottom = top + chips.offsetHeight, limit = bar.getBoundingClientRect().top + window.scrollY - 12;
   const h = Math.max(BODY_SLOT_MIN, Math.min(BODY_SLOT_MAX, Math.floor(BODY_SLOT_MIN + limit - bottom)));
   slot.style.height = h + 'px';
+  // drugi pomiar po ułożeniu ekranu (pasek kart na iPhonie, czcionki) — sylwetka przerysowana tylko przy zmianie
+  if (!again) setTimeout(() => { if (slot.isConnected) fitBodySlot(true); }, 700);
+  else if (h !== was) window.dispatchEvent(new Event('resize'));
 }
 function body3dCard(rs) {
   const turn = [['Przód', 0], ['Bok', 90], ['Tył', 180]].map(([l, y]) => `<button data-a="b3turn" data-y="${y}">${l}</button>`).join('');

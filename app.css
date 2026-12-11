@@ -66,10 +66,10 @@ h1, h2, h3, p { margin: 0; }
 .bh { padding: 2px 4px 8px; }
 .bh-top { display: flex; align-items: center; gap: 10px; height: 44px; } /* v2.2.2 (Greg): dni tygodnia w wierszu z logo — Całe ciało/Kardio wyżej */
 .bh-name { font-family: var(--font-round); font-weight: 700; font-size: 26px; margin: 0; }
-.bh-week { display: flex; align-items: center; gap: 8px; margin-left: auto; min-height: 44px; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; }
-.bh-days { display: flex; gap: 4px; position: relative; top: 3px; } /* Greg: dni nieco niżej — optycznie na środku logo */
+.bh-week { display: flex; align-items: center; gap: 6px; margin-left: auto; min-height: 44px; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; }
+.bh-days { display: flex; gap: 3px; position: relative; top: 3px; } /* Greg: dni nieco niżej — optycznie na środku logo */
 .bh-days span { display: block; }
-.bh-days i { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; background: var(--fill); font-style: normal; font-size: 9px; font-weight: 600; letter-spacing: -.2px; color: var(--label-2); }
+.bh-days i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--fill); font-style: normal; font-size: 9.5px; font-weight: 600; letter-spacing: -.2px; color: var(--label-2); }
 .bh-days .on i { background: linear-gradient(135deg, #D4FF3B, #30D158); color: #0B0B0B; }
 .bh-days .today i { box-shadow: inset 0 0 0 2px var(--accent); }
 .bh-days .today i { color: var(--label); }
