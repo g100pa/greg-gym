@@ -525,12 +525,12 @@ void main() {
       return true;
     },
     turn(target) {
-      // v2.1.0 (Greg): przyciski zawsze obracają ciało w lewo (przód odwraca się na lewo ekranu, −90° na krok):
-      // Przód → Bok (lewy profil) → Tył → Bok (drugi profil) → Przód. „Bok” bierze profil, do którego dojdzie obrót w lewo.
+      // v2.2.2 (Greg): przyciski zawsze obracają ciało w prawo (+90° na krok; v2.1.0–2.2.1 było w lewo):
+      // Przód → Bok → Tył → Bok (drugi profil) → Przód. „Bok” bierze profil, do którego dojdzie obrót w prawo.
       const Q = Math.PI / 2, TAU = 2 * Math.PI;
-      if (Math.abs(target - Q) < 1e-6) { const c = Math.cos(yaw); target = c > 0.05 ? -Q : c < -0.05 ? Q : Math.sin(yaw) > 0 ? Q : -Q; }
+      if (Math.abs(target - Q) < 1e-6) { const c = Math.cos(yaw); target = c > 0.05 ? Q : c < -0.05 ? -Q : Math.sin(yaw) > 0 ? Q : -Q; }
       let d = (target - yaw) % TAU;
-      if (d > 1e-6) d -= TAU;
+      if (d < -1e-6) d += TAU;
       if (Math.abs(d) < 1e-6) d = 0;
       hideTip(); animate({ yaw: yaw + d, pitch: 0 }, 450 + 200 * Math.abs(d) / Q, true);
     },
