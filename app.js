@@ -2,7 +2,7 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '2.2.3';
+const VERSION = '2.3.0';
 const BUILD = 3; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
@@ -999,8 +999,16 @@ const cur = () => { const st = nav.stacks[nav.tab]; return st[st.length - 1] || 
 const curW = () => { const v = cur(); return v.view === 'edit' ? v.draft : S.active; };
 const persist = () => { if (cur().view !== 'edit') save(); };
 let navAnim = 'tab'; // v2.0: rodzaj przejścia przy najbliższym rysowaniu (pierwsze wejście = jak zmiana karty)
-function push(v) { nav.stacks[nav.tab].push(v); navAnim = 'push'; render(true); }
-function back() { nav.stacks[nav.tab].pop(); navAnim = 'pop'; render(true); }
+let flyFrom = null; // v2.3.0: stuknięta nazwa, która przeleci w tytuł następnego ekranu
+function push(v) {
+  const src = reduceMotion() ? null : flyFrom;
+  flyFrom = null;
+  snapScreen(); // v2.3.0: obraz obecnego ekranu — widać go pod spodem przy przesuwaniu wstecz
+  nav.stacks[nav.tab].push(v); navAnim = src ? 'fly' : 'push'; render(true);
+  if (src) flyTitle(src);
+}
+// how === 'swipe': ekran już odjechał za palcem — bez drugiej animacji
+function back(how) { nav.stacks[nav.tab].pop(); navAnim = how === 'swipe' ? 'swipe' : 'pop'; render(true); }
 
 function render(scrollTop = false) {
   document.documentElement.classList.remove('no-scroll'); // v2.2.2: tylko Ciało jest bez przewijania (włącza fitBodySlot)
@@ -1019,12 +1027,13 @@ function render(scrollTop = false) {
   $('#main').innerHTML = lt + out.body;
   const m = $('#main'), anim = navAnim;
   navAnim = '';
-  m.className = 'main' + (anim ? ' enter ' + anim : ''); // v2.0: ruch tylko zaraz po przejściu — zwykłe odświeżenie nic nie powtarza
-  $('#nav').classList.toggle('enter', !!anim);
+  const moving = !!anim && anim !== 'swipe';
+  m.className = 'main' + (moving ? ' enter ' + anim : ''); // v2.0: ruch tylko zaraz po przejściu — zwykłe odświeżenie nic nie powtarza
+  $('#nav').classList.toggle('enter', moving);
   $('#nav').classList.toggle('bare', bare); // v2.0.13: Ciało; v2.0.15–17: wszystkie karty z dużym tytułem
   segApply(m, prevSeg);
-  drawCharts(m, !!anim); // v2.0.2: wykres rysuje się, gdy pojawi się na ekranie
-  if (anim) motionIn(m, anim);
+  drawCharts(m, moving); // v2.0.2: wykres rysuje się, gdy pojawi się na ekranie
+  if (moving) motionIn(m, anim === 'fly' ? 'push' : anim);
   if (out.after) out.after(); // np. wstawienie sylwetki 3D
   document.querySelectorAll('.tabbar button').forEach((b) => {
     const on = b.dataset.tab === nav.tab;
@@ -1033,6 +1042,7 @@ function render(scrollTop = false) {
   });
   document.title = out.title && out.title !== 'Siłka' ? `${out.title} · Siłka` : 'Siłka';
   autosize();
+  hapTaps();
   fixDock();
   if (scrollTop) window.scrollTo(0, 0);
   onScroll();
@@ -1060,6 +1070,44 @@ function fixDock() {
 window.addEventListener('resize', fixDock);
 window.addEventListener('orientationchange', () => setTimeout(fixDock, 300));
 if (window.visualViewport) window.visualViewport.addEventListener('resize', fixDock);
+// 2.2.3 (BUILD 4, nagranie Grega): okno od dołu siedzi NAD klawiaturą. iPhone w aplikacji z ikony nie przesuwał ekranu —
+// „Waga ciała” (pole z klawiaturą od razu) stała cała pod klawiaturą, widać ją było dopiero po schowaniu klawiatury.
+// Wysokość klawiatury = to, co z okna (dok) zostaje pod widocznym obszarem; uwzględnia też przesunięcie widoku przez iPhone'a.
+function fitKeyboard() {
+  const root = $('#sheet-root'), dock = $('#dock'), vv = window.visualViewport, html = document.documentElement;
+  if (!root || !dock || !vv) return;
+  const seen = vv.offsetTop + vv.height;
+  // klawiatura = widoczny obszar wyraźnie niższy od okna (sam pasek podpowiedzi przy klawiaturze sprzętowej — bez podnoszenia);
+  // podniesienie liczone od dołu doku, bo przy obejściu błędu iOS (fixDock) dok bywa wyższy od okna
+  const on = window.innerHeight - seen > 120;
+  const kb = on ? Math.max(0, Math.round(dock.offsetHeight - seen)) : 0;
+  const v = on ? kb + 'px' : '';
+  // --kb na <html>: okno od dołu i komunikaty (toast) stają nad klawiaturą; klasa stanu inna niż nazwy klas elementów
+  if (html.style.getPropertyValue('--kb') !== v) { if (v) html.style.setProperty('--kb', v); else html.style.removeProperty('--kb'); }
+  html.classList.toggle('kb-open', on);
+  if (on) showField(document.activeElement, true);
+}
+// Pole z kursorem widoczne w zmniejszonym oknie — przewijam tylko okno od dołu, nigdy stronę pod nim
+// (pola na stronie przewija sam iPhone). afterLift: czekam, aż okno podjedzie nad klawiaturę (przejście, zapas 450 ms).
+function showField(a, afterLift) {
+  const root = $('#sheet-root');
+  const box = a && a !== document.body && root && root.contains(a) && a.closest ? a.closest('.sheet-body') || a.closest('.sheet') : null;
+  if (!box) return;
+  let done = false;
+  const go = () => {
+    if (done) return; done = true;
+    const r = a.getBoundingClientRect(), b = box.getBoundingClientRect();
+    const hd = box.querySelector(':scope > .sheet-head'), top = hd ? hd.getBoundingClientRect().bottom : b.top; // nagłówek przyklejony u góry
+    if (r.bottom > b.bottom - 8) box.scrollTop += r.bottom - b.bottom + 16;
+    else if (r.top < top + 8) box.scrollTop -= top - r.top + 16;
+  };
+  const ov = root.firstElementChild;
+  if (afterLift && ov) ov.addEventListener('transitionend', function f(e) { if (e.target === ov) { ov.removeEventListener('transitionend', f); go(); } });
+  setTimeout(go, afterLift ? 450 : 80);
+}
+// strzałki ∧ ∨ nad klawiaturą (następne pole) — klawiatura już otwarta, więc bez zmiany rozmiaru; pole też ma być widoczne
+document.addEventListener('focusin', (e) => { if (document.documentElement.classList.contains('kb-open')) showField(e.target, false); });
+if (window.visualViewport) { visualViewport.addEventListener('resize', fitKeyboard); visualViewport.addEventListener('scroll', fitKeyboard); }
 function onScroll() { $('#nav').classList.toggle('scrolled', window.scrollY > 30); }
 function autosize(el) {
   (el ? [el] : document.querySelectorAll('textarea.note')).forEach((t) => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; });
@@ -1545,6 +1593,15 @@ function shortHint(h) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+// 2.3.0 (BUILD 2) — próba wibracji (Greg: „nie działają”): od iOS 26.5 stuk daje tylko prawdziwe dotknięcie systemowego
+// przełącznika, więc pod palcem leży niewidoczna etykieta z przełącznikiem: ✓, Start i zakładki (BUILD 3, Greg: „wprowadź resztę”).
+// Usunięcie próby: HAP_TAP, hapTaps(), dwie linie „hap-tap” w obsłudze kliknięć i reguły .hap-tap w app.css.
+const HAP_TAP = '<label class="hap-tap" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>';
+function hapTaps() {
+  document.querySelectorAll('.tabbar button, [data-a="start"], [data-a="planStart"], [data-a="startFromBody"]').forEach((b) => {
+    if (!b.querySelector(':scope > .hap-tap')) b.insertAdjacentHTML('beforeend', HAP_TAP);
+  });
+}
 function itemCard(w, it, i, mode = 'active') {
   const e = exById(it.exId), T = TYPES[e.type], run = RUNLIKE[e.type], rir = !!T.rir;
   const prev = prevSets(it.exId, w);
@@ -1565,7 +1622,7 @@ function itemCard(w, it, i, mode = 'active') {
     : `<input class="sin" data-f="w" ${d} inputmode="decimal" autocomplete="off" value="${fmtIn(s.w)}" placeholder="${ph && ph.w != null ? esc(fmtIn(ph.w)) : ''}" aria-label="${T.cols[0]}, seria ${lab}">`}
       <input class="sin" data-f="${T.in2 || T.f2}" ${d} inputmode="${T.f2 === 'r' ? 'numeric' : 'decimal'}" autocomplete="off" value="${esc(f2In(s, e.type))}" placeholder="${ph ? esc(f2In(ph, e.type)) : ''}" aria-label="${run ? 'Czas (minuty albo min:s)' : T.cols[1]}, seria ${lab}">
       ${rir ? `<input class="sin" data-f="rir" ${d} inputmode="numeric" autocomplete="off" value="${s.rir != null ? s.rir : ''}" placeholder="${p && p.rir != null ? p.rir : ''}" aria-label="RIR — powtórzenia w zapasie, seria ${lab}">` : ''}
-      <button class="check" data-a="check" ${d} aria-label="Seria ${lab} zrobiona" aria-pressed="${!!s.done}">✓</button>
+      <button class="check" data-a="check" ${d} aria-label="Seria ${lab} zrobiona" aria-pressed="${!!s.done}">✓${HAP_TAP}</button>
     </div></div>${run ? `<div class="pace-line" ${d}>${paceText(s, e.type)}</div>` : ''}${s.n != null ? `<input class="set-note" data-f="snote" ${d} value="${esc(s.n)}" placeholder="Notatka" autocomplete="off" aria-label="Notatka do serii ${lab}">` : ''}`;
   }).join('');
   const active = mode === 'active';
@@ -1690,6 +1747,7 @@ function renderSheet() {
   segApply(nv, prev);
   if (top) { const nb = $('.sheet-body', nv); if (nb) nb.scrollTop = top; }
   if (!again) sheetIn(nv);
+  fitKeyboard(); // 2.2.3: klawiatura już otwarta (przerysowanie, kolejne okno) → od razu nad nią
 }
 // v2.0: strona pod oknem niedostępna dla VoiceOvera i dotyku
 function setInert(on) { for (const id of ['nav', 'main', 'tabbar', 'rest']) { const e = document.getElementById(id); if (e) e.inert = on; } }
@@ -3590,12 +3648,287 @@ let updBusy = false;
 // Porównanie wersji „2.10.0” > „2.9.3” (liczbowo, część po części).
 function cmpVer(a, b) { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; }
 
+// ---------- v2.3.0: ruch za palcem (ankieta Grega: wszystkie 4) ----------
+// 1) Nazwa przelatuje w tytuł nowego ekranu.
+function flySource(el) {
+  const t = el && (el.querySelector('.t, .b3-tx b') || (el.matches('.ex-name, .name') ? el : null));
+  if (!t) return null;
+  const rg = document.createRange();
+  rg.selectNodeContents(t);
+  const r = rg.getClientRects()[0];
+  if (!r) return null;
+  const cs = getComputedStyle(t);
+  return { text: t.textContent.trim(), left: r.left, top: r.top, size: parseFloat(cs.fontSize), color: cs.color };
+}
+function setFly(el) { flyFrom = flySource(el); }
+function flyTitle(src) {
+  const t = $('#main .large-title');
+  if (!t || !t.animate || t.textContent.trim() !== src.text) return;
+  const rg = document.createRange();
+  rg.selectNodeContents(t);
+  const first = rg.getClientRects()[0];
+  if (!first) return;
+  const tr = t.getBoundingClientRect(), cs = getComputedStyle(t), fx = document.createElement('div');
+  fx.className = 'fly-title';
+  fx.setAttribute('aria-hidden', 'true');
+  fx.textContent = src.text;
+  Object.assign(fx.style, { left: tr.left + 'px', top: tr.top + 'px', width: tr.width + 'px', fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight, lineHeight: cs.lineHeight, letterSpacing: cs.letterSpacing });
+  document.body.appendChild(fx);
+  t.style.visibility = 'hidden';
+  const k = src.size / parseFloat(cs.fontSize);
+  // przesunięcie liczone między początkami tekstu, nie ramek
+  const dx = src.left - tr.left - (first.left - tr.left) * k, dy = src.top - tr.top - (first.top - tr.top) * k;
+  const done = () => { fx.remove(); t.style.visibility = ''; };
+  fx.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${k})`, color: src.color }, { transform: 'none', color: cs.color }], { duration: 380, easing: 'cubic-bezier(.32,.72,0,1)' }).finished.then(done, done);
+  setTimeout(done, 700); // zapas, gdy animacje stoją (karta w tle)
+}
+
+// Słuchacze ruchu palca tylko na czas gestu (stały touchmove bez „passive” spowalniałby przewijanie).
+function touchTrack(move, end) {
+  const stop = () => {
+    document.removeEventListener('touchmove', move, { passive: false });
+    document.removeEventListener('touchend', up, { passive: false });
+    document.removeEventListener('touchcancel', up, { passive: false });
+  };
+  const up = (ev) => { stop(); end(ev); };
+  document.addEventListener('touchmove', move, { passive: false });
+  document.addEventListener('touchend', up, { passive: false });
+  document.addEventListener('touchcancel', up, { passive: false });
+  return stop;
+}
+
+// 2) Okno od dołu ściągane palcem w dół (uchwyt, nagłówek albo treść przewinięta na samą górę).
+// Gdy w oknie coś wpisano albo zaznaczono — okno tylko się ugina i wraca (nic nie ginie przez przypadek).
+const sheetDirty = () => !!sheet && (!!sheet.dirty || sheet.type === 'strava' || sheet.type === 'foodform' || (sheet.type === 'picker' && !!sheet.sel && sheet.sel.length > 0));
+document.addEventListener('input', (e) => { if (sheet && e.target.type !== 'search' && e.target.closest && e.target.closest('#sheet-root')) sheet.dirty = true; });
+document.addEventListener('touchstart', (e) => {
+  if (!sheet || e.touches.length !== 1 || !e.target.closest) return;
+  const sh = e.target.closest('#sheet-root .sheet');
+  if (!sh || e.target.closest('textarea')) return;
+  const head = e.target.closest('.grabber, .sheet-head');
+  const sc = e.target.closest('.sheet-body') || sh;
+  if (!head && sc.scrollTop > 0) return;
+  const ov = sh.parentNode, x0 = e.touches[0].clientX, y0 = e.touches[0].clientY;
+  let on = false, y = 0, lastY = y0, lastT = e.timeStamp, v = 0, past = false;
+  const stop = touchTrack((ev) => {
+    const p = ev.touches[0], dx = p.clientX - x0, dy = p.clientY - y0;
+    // w dół od razu blokuję przewijanie — inaczej iPhone przejmie ruch, zanim go rozpoznam
+    if (dy > 0 && dy >= Math.abs(dx) && ev.cancelable && (head || sc.scrollTop <= 0)) ev.preventDefault();
+    if (!on) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (dy <= 0 || dy < Math.abs(dx) * 1.2 || (!head && sc.scrollTop > 0)) { stop(); return; }
+      on = true;
+      sh.style.animation = 'none';
+      sh.style.transition = 'none';
+    }
+    v = (p.clientY - lastY) / Math.max(1, ev.timeStamp - lastT);
+    lastY = p.clientY; lastT = ev.timeStamp;
+    const dirty = sheetDirty();
+    y = Math.max(0, dy) * (dirty ? 0.16 : 1);
+    sh.style.transform = `translateY(${y}px)`;
+    ov.style.background = `rgba(0, 0, 0, ${(0.55 * Math.max(0, 1 - y / sh.offsetHeight)).toFixed(3)})`;
+    const now = !dirty && y > Math.min(140, sh.offsetHeight * 0.35);
+    if (now !== past) { past = now; if (now) haptic(); }
+  }, (ev) => {
+    if (!on) return;
+    swEatClick();
+    const close = ev.type !== 'touchcancel' && !sheetDirty() && (past || (v > 0.6 && y > 30));
+    const reset = () => {
+      sh.style.transition = 'transform .28s var(--ease-drawer)';
+      sh.style.transform = '';
+      ov.style.background = '';
+      setTimeout(() => { sh.style.transition = ''; }, 300);
+    };
+    if (!close) { reset(); return; }
+    if (sh.querySelector('.sheet-head [data-a="exformCancel"]')) { reset(); ACTIONS.exformCancel(); return; } // wraca do listy ćwiczeń
+    ov.classList.add('dragged'); // bez drugiej animacji zjazdu
+    sh.style.transition = 'transform .22s var(--ease-drawer)';
+    sh.style.transform = 'translateY(105%)';
+    closeSheet();
+  });
+}, { passive: true });
+
+// 3) Wstecz przesunięciem od lewej krawędzi — pod spodem widać poprzedni ekran.
+const snaps = {};
+function snapScreen() {
+  const d = nav.stacks[nav.tab].length;
+  (snaps[nav.tab] = snaps[nav.tab] || [])[d] = { nav: $('#nav').cloneNode(true), main: $('#main').cloneNode(true) };
+}
+function backUnder() {
+  const s = (snaps[nav.tab] || [])[nav.stacks[nav.tab].length - 1];
+  const u = document.createElement('div'), page = document.createElement('div');
+  u.className = 'back-under';
+  u.setAttribute('aria-hidden', 'true');
+  u.inert = true;
+  page.className = 'bu-page';
+  let canvas = null;
+  if (s) {
+    const n = s.nav.cloneNode(true), m = s.main.cloneNode(true);
+    n.classList.remove('enter', 'scrolled');
+    m.className = 'main';
+    page.append(n, m);
+    // sylwetka 3D: kopia płótna byłaby pusta — na czas gestu wstawiam prawdziwe płótno
+    const c = m.querySelector('.b3-canvas');
+    if (c && typeof Body3D !== 'undefined' && Body3D.el()) { canvas = Body3D.el(); c.replaceWith(canvas); }
+  }
+  u.appendChild(page);
+  document.body.appendChild(u);
+  if (canvas) Body3D.redraw();
+  return u;
+}
+document.addEventListener('touchstart', (e) => {
+  if (sheet || e.touches.length !== 1 || e.touches[0].clientX > 28 || !$('#nav [data-a="back"]') || $('.back-under')) return;
+  const x0 = e.touches[0].clientX, y0 = e.touches[0].clientY, head = $('#nav'), main = $('#main');
+  let on = false, dx = 0, lastX = x0, lastT = e.timeStamp, v = 0, under = null, past = false;
+  const place = (k) => {
+    main.style.transform = head.style.transform = `translateX(${k * innerWidth}px)`;
+    under.firstElementChild.style.transform = `translateX(${(k - 1) * 0.3 * innerWidth}px)`;
+    under.style.setProperty('--dim', (0.5 * (1 - k)).toFixed(3));
+  };
+  const stop = touchTrack((ev) => {
+    const p = ev.touches[0], dy = p.clientY - y0;
+    dx = p.clientX - x0;
+    if (dx > 0 && dx >= Math.abs(dy) && ev.cancelable) ev.preventDefault();
+    if (!on) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (dx <= 0 || Math.abs(dy) > dx) { stop(); return; }
+      on = true;
+      under = backUnder();
+      document.documentElement.classList.add('swiping-back');
+    }
+    v = (p.clientX - lastX) / Math.max(1, ev.timeStamp - lastT);
+    lastX = p.clientX; lastT = ev.timeStamp;
+    const k = Math.max(0, Math.min(1, dx / innerWidth));
+    place(k);
+    const now = k > 0.35;
+    if (now !== past) { past = now; if (now) haptic(); }
+  }, (ev) => {
+    if (!on) return;
+    swEatClick();
+    const go = ev.type !== 'touchcancel' && (past || (v > 0.45 && dx > 40));
+    const T = reduceMotion() ? 0 : 240;
+    [main, head, under.firstElementChild].forEach((el) => { el.style.transition = `transform ${T}ms var(--ease-drawer)`; });
+    place(go ? 1 : 0);
+    setTimeout(() => {
+      [main, head].forEach((el) => { el.style.transition = ''; el.style.transform = ''; });
+      document.documentElement.classList.remove('swiping-back');
+      if (go) back('swipe');
+      under.remove();
+      if (!go && typeof Body3D !== 'undefined') Body3D.redraw();
+    }, T);
+  });
+}, { passive: true });
+
+// 4) Przytrzymaj nazwę ćwiczenia w treningu → karty zwijają się do tytułów, przeciągasz na nowe miejsce.
+document.addEventListener('touchstart', (e) => {
+  if (sheet || e.touches.length !== 1 || !e.target.closest) return;
+  const h = e.target.closest('.excard > header');
+  if (!h || e.target.closest('.icon-btn')) return;
+  const card = h.parentNode, main = $('#main'), cards = [...main.querySelectorAll('.excard')];
+  if (cards.length < 2 || !curW()) return;
+  const x0 = e.touches[0].clientX, y0 = e.touches[0].clientY, from = cards.indexOf(card);
+  let on = false, y = y0, to = from, startY = y0, s0 = 0, boxes = [], gap = 12, raf = 0;
+  const jump = (top) => window.scrollBy({ top, behavior: 'instant' });
+  const apply = () => {
+    const dy = (y - startY) + (window.scrollY - s0);
+    card.style.transform = `translateY(${dy}px) scale(1.03)`;
+    // miejsce zwalnia się, gdy krawędź przeciąganej karty minie środek sąsiada (po pół kroku, nie po całym)
+    const top = boxes[from].top + dy, bottom = top + boxes[from].h;
+    const n = from + boxes.filter((b, k) => k > from && b.top + b.h / 2 < bottom).length - boxes.filter((b, k) => k < from && b.top + b.h / 2 > top).length;
+    if (n !== to) { to = n; haptic(); }
+    const step = boxes[from].h + gap;
+    cards.forEach((c, k) => {
+      if (k === from) return;
+      const m = k > from && k <= to ? -step : k < from && k >= to ? step : 0;
+      c.style.transform = m ? `translateY(${m}px)` : '';
+    });
+  };
+  // przy krawędzi ekranu strona sama się przewija
+  const edge = () => {
+    raf = requestAnimationFrame(edge);
+    const v = y < 130 && y < startY - 12 ? -7 : y > window.innerHeight - 170 && y > startY + 12 ? 7 : 0; // dopiero po ruchu w stronę krawędzi
+    if (!v) return;
+    const last = boxes[boxes.length - 1], b = window.scrollY;
+    // nie przewijam w pustkę: w dół tylko do końca listy, w górę tylko do jej początku
+    if (v > 0 ? last.top + last.h - b < window.innerHeight - 170 : boxes[0].top - b > 130) return;
+    jump(v);
+    if (window.scrollY !== b) apply();
+  };
+  const engage = () => {
+    if (!card.isConnected) return;
+    on = true;
+    haptic();
+    const a = document.activeElement;
+    if (a && a.blur) a.blur();
+    const top0 = card.getBoundingClientRect().top;
+    main.style.minHeight = main.offsetHeight + 'px'; // strona nie skraca się w trakcie
+    main.classList.add('reordering');
+    jump(card.getBoundingClientRect().top - top0); // karta zostaje pod palcem
+    const short = top0 - card.getBoundingClientRect().top; // nie ma czym przewinąć → odsuwam całą listę w dół
+    if (short > 0.5) { const sp = document.createElement('div'); sp.style.height = short + 'px'; cards[0].before(sp); } // odstęp jako element: margines zlałby się z sąsiadem
+    boxes = cards.map((c) => { const r = c.getBoundingClientRect(); return { top: r.top + window.scrollY, h: r.height }; });
+    gap = Math.max(0, boxes[1].top - boxes[0].top - boxes[0].h);
+    card.classList.add('lifted');
+    startY = y; s0 = window.scrollY;
+    apply();
+    edge();
+  };
+  const hold = setTimeout(engage, 380);
+  const stop = touchTrack((ev) => {
+    const p = ev.touches[0];
+    y = p.clientY;
+    if (!on) { if (Math.abs(p.clientX - x0) > 8 || Math.abs(p.clientY - y0) > 8) { clearTimeout(hold); stop(); } return; }
+    if (ev.cancelable) ev.preventDefault();
+    apply();
+  }, (ev) => {
+    clearTimeout(hold);
+    if (!on) return;
+    cancelAnimationFrame(raf);
+    if (ev.cancelable) ev.preventDefault(); // bez „stuknięcia” po puszczeniu (otwierałoby ćwiczenie)
+    swEatClick();
+    if (ev.type === 'touchcancel') to = from;
+    const dest = to > from ? boxes[to].top + boxes[to].h - boxes[from].h - boxes[from].top : boxes[to].top - boxes[from].top;
+    cards.forEach((c, k) => {
+      if (k === from) return;
+      const step = boxes[from].h + gap, m = k > from && k <= to ? -step : k < from && k >= to ? step : 0;
+      c.style.transform = m ? `translateY(${m}px)` : '';
+    });
+    card.style.transition = 'transform .18s var(--ease-drawer)';
+    card.style.transform = `translateY(${dest}px)`;
+    setTimeout(() => {
+      if (!card.isConnected) return;
+      const at = card.getBoundingClientRect().top, w = curW();
+      if (w && to !== from) {
+        const [it] = w.items.splice(from, 1);
+        w.items.splice(to, 0, it);
+        normSup(w);
+        persist();
+      }
+      main.style.minHeight = '';
+      render();
+      const nc = $('#main').querySelectorAll('.excard')[to];
+      if (nc) jump(nc.getBoundingClientRect().top - at);
+      $('#main').classList.add('expanding');
+      setTimeout(() => $('#main').classList.remove('expanding'), 360);
+    }, reduceMotion() ? 0 : 190);
+  });
+}, { passive: true });
+document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.excard > header')) e.preventDefault(); });
+
 // ---------- Zdarzenia ----------
 document.addEventListener('click', (ev) => {
-  const el = ev.target.closest('[data-a]');
+  const t = ev.target;
+  if (t.matches && t.matches('.hap-tap > input')) return; // drugie, sztuczne kliknięcie z etykiety — akcja już zaplanowana
+  const el = t.closest('[data-a]');
   if (!el) { if (ev.target.classList && ev.target.classList.contains('overlay')) closeSheet(); return; }
   const fn = ACTIONS[el.dataset.a];
-  if (fn) { ev.preventDefault(); fn(el.dataset, el); }
+  if (fn && t.classList.contains('hap-tap')) { setTimeout(() => fn(el.dataset, el), 0); return; } // bez preventDefault: przełącznik musi się przełączyć (stuk), potem akcja
+  if (fn) {
+    ev.preventDefault();
+    if (el.dataset.a === 'openEx' || el.dataset.a === 'group') setFly(el); // v2.3.0
+    fn(el.dataset, el);
+    flyFrom = null;
+  }
 });
 
 document.addEventListener('input', (ev) => {

@@ -744,3 +744,37 @@ html.no-scroll, html.no-scroll body { overflow: hidden; overscroll-behavior: non
 .list-row[aria-pressed] > .check-mark { height: 22px; border-radius: 50%; border: 1.5px solid var(--label-3); display: grid; place-items: center; font-size: 13px; line-height: 1; color: #0B0B0C; transition: background-color .15s, border-color .15s; }
 .list-row[aria-pressed="true"] > .check-mark { background: var(--accent); border-color: var(--accent); }
 .list + .voice-card { margin-top: 12px; } /* plan: pole dyktowania stykało się z listą ćwiczeń dnia */
+/* 2.2.3 (BUILD 4): okno nad klawiaturą — --kb ustawia fitKeyboard() w app.js */
+#sheet-root .overlay { padding-bottom: var(--kb, 0px); transition: padding-bottom .25s var(--ease-drawer); }
+html.kb-open #sheet-root .sheet { padding-bottom: 16px; }
+html.kb-open .toast, html.kb-open body.has-rest .toast { bottom: calc(var(--kb) + 12px); } /* komunikat („Wpisz kcal”) nad klawiaturą, nie pod nią */
+/* 2.2.3 (BUILD 4): nagłówek okna (Anuluj | tytuł | Zapisz) zostaje u góry, gdy okno się przewija — np. Pomiary przy klawiaturze.
+   Wygląd bez przewijania bez zmian: szerokość przez ujemny margines + ten sam odstęp, margines na dole zamieniony na wypełnienie. */
+.sheet > .sheet-head { position: sticky; top: 0; z-index: 3; background: var(--bg-elevated); margin: 0 -16px; padding: 0 16px 8px; box-shadow: 0 -8px 0 var(--bg-elevated); } /* cień zakrywa pas 8 px nad nagłówkiem (wypełnienie okna) */
+
+/* ---------- 2.3.0: ruch za palcem ---------- */
+.fly-title { position: fixed; z-index: 40; margin: 0; transform-origin: 0 0; pointer-events: none; color: var(--label); }
+#main.enter.fly { animation: rm-fade .3s var(--ease-out); }
+/* okno ściągnięte palcem — bez drugiego zjazdu */
+.overlay.closing.dragged .sheet { animation: none; }
+/* wstecz od krawędzi: poprzedni ekran pod spodem */
+html.swiping-back, html.swiping-back body { overflow-x: hidden; }
+html.swiping-back #main { position: relative; z-index: 1; background: var(--bg); min-height: 100vh; box-shadow: -10px 0 28px rgba(0, 0, 0, .7); }
+html.swiping-back #nav { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.back-under { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: var(--bg); pointer-events: none; }
+.back-under::after { content: ''; position: absolute; inset: 0; background: rgba(0, 0, 0, var(--dim, 0)); }
+.bu-page * { animation: none !important; transition: none !important; }
+.bu-page .nav { position: relative; }
+/* przenoszenie ćwiczeń */
+.excard > header { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.main.reordering .excard { transition: transform .2s var(--ease-drawer), box-shadow .2s var(--ease-out), background-color .2s; padding-bottom: 10px; }
+.main.reordering .excard > :not(header):not(.sup-label) { display: none; }
+.main.reordering .excard .icon-btn { visibility: hidden; }
+.main.reordering .excard.lifted { position: relative; z-index: 5; transition: box-shadow .2s var(--ease-out), background-color .2s; background: #2C2C2F; box-shadow: 0 12px 32px rgba(0, 0, 0, .7); }
+.main.expanding .excard > :not(header) { animation: rm-fade .3s var(--ease-out); }
+/* 2.3.0 (BUILD 2): wibracja przy ✓ — niewidoczna etykieta z przełącznikiem na całym przycisku */
+.check { position: relative; }
+.tabbar button, [data-a="start"], [data-a="planStart"], [data-a="startFromBody"] { position: relative; }
+.hap-tap { position: absolute; inset: 0; -webkit-tap-highlight-color: transparent; }
+.check .hap-tap { inset: -6px -2px; } /* całe pole dotyku ✓ */
+.hap-tap > input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
