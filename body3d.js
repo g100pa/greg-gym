@@ -531,6 +531,8 @@ void main() {
       if (Math.abs(target - Q) < 1e-6) { const c = Math.cos(yaw); target = c > 0.05 ? Q : c < -0.05 ? -Q : Math.sin(yaw) > 0 ? Q : -Q; }
       let d = (target - yaw) % TAU;
       if (d < -1e-6) d += TAU;
+      // Greg: z boku na Przód albo Tył — do najbliższego (−90° zamiast +270°); z przodu i z tyłu dalej w prawo.
+      if (Math.abs(Math.cos(yaw)) <= 0.05 && Math.abs(Math.sin(target)) < 1e-6 && d > Math.PI + 1e-6) d -= TAU;
       if (Math.abs(d) < 1e-6) d = 0;
       hideTip(); animate({ yaw: yaw + d, pitch: 0 }, 450 + 200 * Math.abs(d) / Q, true);
     },
