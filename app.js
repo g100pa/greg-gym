@@ -2,7 +2,7 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '2.0.11'; // Greg: zostajemy przy 2.0.x, dopóki nie powie „koniec zmian”
+const VERSION = '2.0.12'; // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -1234,7 +1234,7 @@ const VIEWS = {
     // v2.0.3 (Greg): Skróty do pobrania prosto ze strony — każdy, komu Greg wyśle adres, ustawi wszystko sam.
     // Pliki podpisane „dla każdego” (shortcuts sign --mode anyone), w src/shortcuts/. Nazwa Skrótu = nazwa pliku (kopia jest wołana po nazwie).
     // target="_blank": w aplikacji z ikony plik otwiera się w Safari (pobieranie), a Siłka zostaje na miejscu.
-    b += `<div class="section-h">Skróty</div><div class="list">${SHORTCUT_FILES.map((f) => { const st = scState(f.k); return `<a class="list-row sc-get" href="${scUrl(f)}" target="_blank" rel="noopener" data-a="scGet" data-k="${f.k}" aria-label="${st ? `${f.name}, ${st.ok ? 'masz już' : 'pobrany'}` : `Pobierz Skrót ${f.name}`}"><span class="sc-ic" aria-hidden="true">${f.ic}</span><div class="grow"><div class="t">${scLabel(f.name)}</div>${st ? `<div class="s sc-have">✓ ${st.ok ? 'Masz już' : 'Pobrany'}${st.t ? ` · ${esc(daysAgoText(st.t))}` : ''}</div>` : `<div class="s">${f.sub}</div>`}</div><span class="row-btn${st ? ' gray' : ''}">${st ? 'Ponownie' : 'Pobierz'}</span></a>`; }).join('')}</div>
+    b += `<div class="section-h">Skróty</div><div class="list">${SHORTCUT_FILES.map((f) => { const st = scState(f.k); return `<a class="list-row sc-get" href="${scUrl(f)}" download="${esc(f.name)}.shortcut" data-a="scGet" data-k="${f.k}" aria-label="${st ? `${f.name}, ${st.ok ? 'masz już' : 'pobrany'}` : `Pobierz Skrót ${f.name}`}"><span class="sc-ic" aria-hidden="true">${f.ic}</span><div class="grow"><div class="t">${scLabel(f.name)}</div>${st ? `<div class="s sc-have">✓ ${st.ok ? 'Masz już' : 'Pobrany'}${st.t ? ` · ${esc(daysAgoText(st.t))}` : ''}</div>` : `<div class="s">${f.sub}</div>`}</div><span class="row-btn${st ? ' gray' : ''}">${st ? 'Ponownie' : 'Pobierz'}</span></a>`; }).join('')}</div>
       <p class="section-f">Pobierz → Dodaj skrót. Zrzut: Ustawienia → Dostępność → Dotyk → Stuknięcie w tył → Dwukrotne stuknięcie → Zrzuty ze Stravy i Fitatu.</p>`;
 
     const totalSets = S.workouts.reduce((a, w) => a + wStats(w).sets, 0);
@@ -2852,7 +2852,20 @@ const ACTIONS = {
   act(d) { const a = sheet.acts[+d.k]; closeSheet(); a.run(); },
   scGet(d) { // v2.0.3: pobranie Skrótu; gdy już jest — najpierw pytanie (drugi raz = drugi Skrót w telefonie)
     const f = SHORTCUT_FILES.find((x) => x.k === d.k); if (!f) return;
-    const go = () => { scMark(f.k, 'got'); window.open(scUrl(f), '_blank', 'noopener'); render(); };
+    // v2.0.12: GitHub Pages podaje .shortcut jako application/octet-stream, a Safari w iPhonie pokazywało plik jako tekst
+    // (zrzut Grega) → pobieramy plik sami i podajemy go jako pobranie z nazwą (atrybut download) — iPhone pyta „Pobrać?”.
+    const go = async () => {
+      try {
+        const r = await fetch(scUrl(f), { cache: 'reload' });
+        if (!r.ok) throw new Error(r.status);
+        const u = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'application/octet-stream' }));
+        const a = document.createElement('a');
+        a.href = u; a.download = f.name + '.shortcut'; a.rel = 'noopener';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(u), 60000);
+        scMark(f.k, 'got'); render();
+      } catch (e) { toast('Nie udało się pobrać — sprawdź internet'); }
+    };
     const st = scState(f.k);
     if (!st) { go(); return; }
     actionSheet(st.ok ? `Masz już Skrót „${f.name}”` : `Skrót „${f.name}” już pobrany`, [{ label: 'Pobierz ponownie', destructive: false, run: go }]);
