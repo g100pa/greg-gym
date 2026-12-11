@@ -319,7 +319,6 @@ VIEWS.group = (v) => {
     const wk = groupVolume(weekStats().ws).find((x) => x.g === g);
     const week = wk ? `<div class="small muted">Ten tydzień: ${wk.sets} ${plural(wk.sets, 'seria', 'serie', 'serii')}${wk.vol ? ` · ${fmt(wk.vol, 0)} kg` : ''}</div>` : '';
     b += `<div class="card status-card"><span class="st-dot" style="background:${ST[r.st].color}"></span><div><b>${ST[r.st].label}</b><div class="small muted">${detail}</div>${week}</div></div>`;
-    b += '<p class="section-f" style="margin:-4px 4px 4px">Szacunek, nie diagnoza.</p>';
   }
   b += groupChartCard(g);
   if (typeof groupMeasCard === 'function') b += groupMeasCard(g); // v2.0.23 (wybór Grega)
