@@ -2,7 +2,7 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '2.0.15'; // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const VERSION = '2.0.16'; // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -1260,7 +1260,7 @@ function measValText(k, lr) {
   if (!L.length && !R.length) return null;
   const val = (a) => (a.length ? fmt(a[a.length - 1].v, 1) : '—');
   const dfs = [measDiff(L) && `L ${measDiff(L)}`, measDiff(R) && `P ${measDiff(R)}`].filter(Boolean).join(' · ');
-  return { v: `${val(L)} / ${val(R)} cm`, df: `lewa / prawa${dfs ? ` · ${dfs} cm` : ''}` };
+  return { v: `${val(L)} / ${val(R)} cm`, df: dfs ? `${dfs} cm` : 'lewa / prawa' }; // v2.0.16: „lewa / prawa · L … · P …” ucinało się na iPhonie — litery L/P wystarczą
 }
 function measSection() {
   let b = '<div class="section-h">Pomiary ciała</div>';

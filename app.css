@@ -334,7 +334,7 @@ a.sc-get { color: inherit; text-decoration: none; -webkit-touch-callout: none; }
 .cal-today { display: block; margin: 2px auto 0; color: var(--accent); font-size: 15px; min-height: 44px; padding: 0 16px; }
 .cal-none { text-align: center; }
 .cal-w { margin-bottom: 12px; }
-.cal-all { font-size: 22px; font-weight: 700; margin: 30px 4px -6px; }
+.cal-all { font-size: 20px; font-weight: 700; margin: 30px 4px -6px; } /* v2.0.16: 22 → 20 — przy tytule 26 px wyglądało jak drugi tytuł */
 
 /* v1.6: przycisk czasu przerwy, podpowiedzi, notatka serii, objętość */
 .rest-chip { position: relative; display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 15px; background: var(--fill); color: var(--accent); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
