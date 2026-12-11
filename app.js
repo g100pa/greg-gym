@@ -3,7 +3,7 @@
 'use strict';
 
 const VERSION = '2.2.3';
-const BUILD = 1; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const BUILD = 3; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -633,7 +633,7 @@ function goalsSection() {
   const rows = Object.entries(S.goals).filter(([id]) => exMap().has(id)).map(([id, g]) => { const e = exById(id); return { e, g, gi: goalInfo(e, g) }; })
     .sort((a, b) => (!!a.gi.done - !!b.gi.done) || b.gi.pct - a.gi.pct);
   const list = rows.length ? `<div class="list">${rows.map(({ e, g }) => goalRow(e, g, `data-a="openEx" data-id="${e.id}"`, esc(e.name), goalLabel(e, g))).join('')}</div>` : '';
-  return `<div class="section-h">Cele</div>${list}<button class="btn btn-gray" data-a="goalNew">＋ Nowy cel</button>`;
+  return `<div class="section-h">Cele</div>${list}<button class="btn btn-tinted" data-a="goalNew">＋ Nowy cel</button>`;
 }
 
 function wTitle(w) {
@@ -1193,7 +1193,7 @@ const VIEWS = {
       <div class="tile"><div class="k">Czas</div><div class="v">${dur(w.end - w.start)}</div></div>
       <div class="tile"><div class="k">Serie robocze</div><div class="v">${st.sets}</div></div>
       <div class="tile"><div class="k">${st.vol ? 'Objętość' : st.km ? 'Dystans' : 'Ćwiczenia'}</div><div class="v">${st.vol ? fmt(st.vol, 0) + ' kg' : st.km ? fmt(st.km, 2) + ' km' : w.items.length}</div></div>
-      <div class="tile"><div class="k">Rekordy</div><div class="v">${prs ? IC.trophy + ' ' + prs : '—'}</div></div></div>`;
+      <div class="tile"><div class="k">Rekordy</div><div class="v">${prs ? IC.trophy + ' ' + prs : '0'}</div></div></div>`;
     b += foodLine(isoOf(w.start));
     b += stravaCard(w);
     if (w.note) b += `<div class="card">${esc(w.note)}</div>`;
@@ -1222,7 +1222,7 @@ const VIEWS = {
       b += planVoiceHtml(p.id, k); // v1.12.4: dyktowanie ćwiczeń (voice.js)
       b += `<button class="btn btn-tinted" data-a="planAddEx" data-id="${p.id}" data-k="${k}">＋ Dodaj ćwiczenia</button>`;
     });
-    b += `<button class="btn btn-gray" data-a="planDayAdd" data-id="${p.id}">＋ Dodaj dzień</button>`;
+    b += `<button class="btn btn-tinted" data-a="planDayAdd" data-id="${p.id}">＋ Dodaj dzień</button>`;
     b += `<button class="btn btn-danger" data-a="planDel" data-id="${p.id}">Usuń plan</button>`;
     return { title: p.name || 'Plan', body: b, backLabel: 'Trening' };
   },
@@ -1360,7 +1360,7 @@ function groupMeasCard(g) {
 function measSection() {
   let b = '<div class="section-h">Pomiary ciała</div>';
   if (!S.meas.length) {
-    return b + '<button class="btn btn-tinted" data-a="addMeas">＋ Dodaj pomiary</button>';
+    return b + `<div class="card"><div class="empty-in">${emptyIcon('meas', 'sm')}<p class="muted">Brak pomiarów</p></div><button class="btn btn-tinted" data-a="addMeas">＋ Dodaj pomiary</button></div>`; // 2.2.3: jak „Waga ciała”
   }
   const last = S.meas[S.meas.length - 1];
   b += `<div class="list">${MEAS.map(([k, label, lr]) => {
@@ -1392,14 +1392,15 @@ function bodyHead() {
 function weekRing() {
   const a = weekStart(), goal = S.weekGoal || 3, days = weekDays(a), n = days.size, done = n >= goal, today = todayISO();
   const p = Math.min(1, n / goal);
-  const dots = ['pn', 'wt', 'śr', 'cz', 'pt', 'so', 'nd'].map((l, i) => {
+  // v2.2.3 (Greg): dni tygodnia wyglądają jak na Ciele (kółka ze skrótem dnia)
+  const dots = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd'].map((l, i) => {
     const d = isoOf(a + i * 86400e3 + 12 * 3600e3);
-    return `<span class="wd${days.has(d) ? ' on' : ''}${d === today ? ' today' : ''}" style="--k:${i}"><i></i>${l}</span>`;
+    return `<span class="${days.has(d) ? 'on' : ''}${d === today ? ' today' : ''}" style="--k:${i}"><i>${l}</i></span>`;
   }).join('');
   const word = goal === 1 ? 'dnia' : 'dni'; // v2.0.8: pierścień liczy dni z treningiem, nie treningi (było „2 z 3 treningów” obok kafelka „Treningi 3”)
   return `<button class="card week-card${done ? ' done' : ''}" data-a="weekGoal" aria-label="Ten tydzień: ${n} z ${goal} ${word}${done ? ', cel zrobiony' : ''}. Zmień cel">
     <div class="week-ring" aria-hidden="true"><svg viewBox="0 0 64 64"><defs><linearGradient id="wk-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D4FF3B"/><stop offset="1" stop-color="#30D158"/></linearGradient></defs><circle class="ring-track" cx="32" cy="32" r="26" stroke-width="8"/>${n ? `<circle class="ring-fill" cx="32" cy="32" r="26" stroke-width="8" stroke="url(#wk-g)" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${(1 - p).toFixed(3)}" style="--len:1"/>` : ''}</svg><span class="c">${done ? '✓' : n}</span></div>
-    <div class="grow"><div class="wk-k">${done ? 'Cel tygodnia zrobiony' : 'Ten tydzień'}</div><div class="wk-v"><b>${n}</b> z ${goal} <span>${word}</span></div><div class="wk-days" aria-hidden="true">${dots}</div></div></button>`;
+    <div class="grow"><div class="wk-k">${done ? 'Cel tygodnia zrobiony' : 'Ten tydzień'}</div><div class="wk-v"><b>${n}</b> z ${goal} <span>${word}</span></div><div class="bh-days wk-dd" aria-hidden="true">${dots}</div></div></button>`;
 }
 // v2.0.8: „Powtórz trening” bez dubli (ten sam dzień planu albo te same ćwiczenia = jeden wiersz)
 function uniqueRecent(n) {
@@ -1416,7 +1417,7 @@ function workoutHome() {
   let b = installHint() + backupBanner();
   b += weekRing();
   b += '<button class="btn btn-primary" data-a="start">Rozpocznij trening</button>';
-  b += '<button class="btn btn-link" data-a="stravaPaste">Wklej ze Stravy</button>'; // v2.0.8: jedna główna akcja na ekranie
+  b += '<button class="btn btn-gray" data-a="stravaPaste">Wklej ze Stravy</button>'; // v2.0.8: jedna główna akcja na ekranie; 2.2.3: szary jak w szczegółach treningu (był link)
   b += plansSection();
   b += goalsSection(); // v1.16
   if (S.workouts.length) {
@@ -1433,7 +1434,7 @@ function workoutHome() {
     if (gv.length) b += `<div class="section-h">Partie w tym tygodniu</div>${groupVolList(gv)}`;
     b += neglectedList(); // v2.2.2: przeniesione z Ciała — karta Ciało stała, bez przewijania (Greg)
     b += `<div class="section-h">Powtórz trening</div><div class="list">${uniqueRecent(4).map((w) => `<div class="list-row"><button class="grow" style="text-align:left;min-width:0" data-a="openW" data-id="${w.id}"><div class="t">${esc(wTitle(w))}</div><div class="s">${esc(DF.day.format(w.start))} · ${w.items.length} ${plural(w.items.length, 'ćwiczenie', 'ćwiczenia', 'ćwiczeń')}</div></button><button class="row-btn" data-a="repeat" data-id="${w.id}">Powtórz</button></div>`).join('')}</div>`;
-    b += `<p class="section-f">Ostatni trening: ${daysAgoText(S.workouts[0].start)}.</p>`;
+    b += `<p class="section-f">Ostatni trening: ${daysAgoText(S.workouts[0].start)}</p>`;
   }
   return { title: 'Trening', large: true, body: b };
 }
@@ -1450,7 +1451,7 @@ function plansSection() {
     b += p.days.map((d) => `<div class="list-row"><div class="grow"><div class="t">${esc(dayName(d))}${badge(d)}</div><div class="s">${esc(dayText(d))}</div>${tired(d)}</div>${d.items.length ? `<button class="row-btn" data-a="planStart" data-p="${p.id}" data-d="${d.id}">Start</button>` : ''}</div>`).join('');
     b += '</div>';
   }
-  return b + '<button class="btn btn-gray" data-a="newPlan">＋ Nowy plan</button>';
+  return b + '<button class="btn btn-tinted" data-a="newPlan">＋ Nowy plan</button>';
 }
 
 function editorView(w, mode) {
@@ -1486,6 +1487,8 @@ const IC = {
   moon: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 2.2a5.9 5.9 0 1 0 3.2 9.4A5.2 5.2 0 0 1 10.6 2.2z"/></svg>',
   target: '<svg class="ic ic-acc" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><circle cx="8" cy="8" r="3.6"/><circle cx="8" cy="8" r="1" fill="currentColor"/></svg>', // v2.0.22
   done: '<svg class="ic ic-acc" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 8.4l3 3 6.2-6.6"/></svg>', // v2.0.22
+  ask: '<svg class="ic ic-mute" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.5"/><circle cx="8" cy="11.4" r=".5" fill="currentColor"/></svg>', // 2.2.3: dyktowanie (było ❓)
+  warn: '<svg class="ic ic-warn" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14.3 13H1.7z"/><path d="M8 6.4v3.1"/><circle cx="8" cy="11.3" r=".5" fill="currentColor"/></svg>', // 2.2.3: dyktowanie (było ⚠️)
   heart: '<svg class="ic ic-heart" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.8S1.8 10.1 1.8 5.8A3.1 3.1 0 0 1 8 4.3a3.1 3.1 0 0 1 6.2 1.5c0 4.3-6.2 8-6.2 8z"/></svg>',
 };
 // v2.0.22: rekordy w podsumowaniu — jedno ćwiczenie = jeden wiersz (wcześniej nazwa powtarzała się przy każdym rekordzie)
@@ -2039,12 +2042,13 @@ function pickerList() {
   const q = norm(sheet.q), sel = new Set(sheet.sel), counts = usageCounts();
   const all = [...exMap().values()].filter((e) => exMatches(e, q));
   if (!all.length) return emptyState('search', '', '<p>Nic nie znaleziono</p>');
-  const row = (e) => `<button class="list-row" data-a="pickToggle" data-id="${e.id}" aria-pressed="${sel.has(e.id)}"><span class="check-mark">${sel.has(e.id) ? '✓' : ''}</span><div class="grow"><div class="t">${esc(e.name)}</div><div class="s">${esc(e.group)} · ${esc(TYPES[e.type].label)}</div></div></button>`;
+  // 2.2.3: przy wyborze wielu — kółko jak w iOS (puste / limonka z ✓); przy wyborze celu (jedno ćwiczenie) bez kółek
+  const row = (e) => `<button class="list-row" data-a="pickToggle" data-id="${e.id}"${sheet.goal ? '' : ` aria-pressed="${sel.has(e.id)}"><span class="check-mark" aria-hidden="true">${sel.has(e.id) ? '✓' : ''}</span`}><div class="grow"><div class="t">${esc(e.name)}</div><div class="s">${esc(e.group)} · ${esc(TYPES[e.type].label)}</div></div></button>`;
   let b = '';
   // v1.12: na starcie treningu — następny dzień z każdego planu (stuknięcie = od razu tabele serii).
   if (sheet.fresh && !q) {
     const rows = S.plans.map((p) => [p, planToday(p).d]).filter(([, d]) => d && d.items.length) // v1.16: dzień na dziś
-      .map(([p, d]) => `<button class="list-row" data-a="planStart" data-p="${p.id}" data-d="${d.id}"><span class="check-mark" aria-hidden="true">▶︎</span><div class="grow"><div class="t">${esc(dayName(d))}</div><div class="s">${esc(p.name || 'Plan')} · ${esc(dayText(d))}</div></div></button>`);
+      .map(([p, d]) => `<button class="list-row" data-a="planStart" data-p="${p.id}" data-d="${d.id}"><span class="check-mark" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="M5 3.2v9.6L12.6 8z" fill="currentColor" stroke="none"/></svg></span><div class="grow"><div class="t">${esc(dayName(d))}</div><div class="s">${esc(p.name || 'Plan')} · ${esc(dayText(d))}</div></div></button>`);
     if (rows.length) b += `<div class="section-h">Plan</div><div class="list">${rows.join('')}</div>`;
   }
   const recent = q ? [] : all.filter((e) => counts[e.id]).sort((a, c) => counts[c.id] - counts[a.id]).slice(0, 8);
@@ -2126,7 +2130,7 @@ const SHEETS = {
       b += `<button class="btn ${s.fetched ? 'btn-primary' : 'btn-tinted'}" data-a="hrunPaste">Wklej</button>`;
       if (s.manual) b += `<div class="card"><textarea id="hrun-txt" class="note" rows="3" placeholder="Wklej tutaj" autocomplete="off" autocorrect="off" spellcheck="false"></textarea></div><button class="btn btn-tinted" data-a="hrunManual">Gotowe</button>`;
     } else if (!s.runs.length) {
-      b += '<div class="empty"><p>Brak biegów z ostatnich 14 dni.</p></div>';
+      b += '<div class="empty"><p>Brak biegów z ostatnich 14 dni</p></div>';
     } else {
       b += `<div class="list">${s.runs.map((r, k) => {
         const done = runImported(r), p = paceOf(r);
@@ -2226,9 +2230,11 @@ const SHEETS = {
   },
   weekgoal: () => sheetWrap('Cel tygodnia', `<p class="small muted" style="margin:0 4px 10px">Dni z treningiem od poniedziałku do niedzieli</p>
     <div class="seg" role="tablist" aria-label="Dni w tygodniu">${[1, 2, 3, 4, 5, 6, 7].map((k) => `<button class="${k === S.weekGoal ? 'on' : ''}" role="tab" aria-selected="${k === S.weekGoal}" data-a="weekGoalSet" data-v="${k}">${k}</button>`).join('')}</div>`), // v2.0.1
-  setup: () => sheetWrap('Ustawienia maszyny', `<p class="small muted" style="margin:0 4px 10px">${esc(exById(sheet.exId).name)}</p>
-    <label class="field"><span>Np. siedzisko 4, oparcie 2</span><input id="setup-in" value="${esc(S.setup[sheet.exId] || '')}" maxlength="80" autocomplete="off" enterkeyhint="done"></label>
-    <button class="btn btn-primary" data-a="setupSave">Zapisz</button>`), // v2.0: zamiast systemowego okienka
+  // v2.0: zamiast systemowego okienka; 2.2.3: Anuluj | tytuł | Zapisz jak w innych formularzach (było Gotowe u góry i Zapisz na dole)
+  setup: () => `<div class="sheet" role="dialog" aria-modal="true" aria-label="Ustawienia maszyny"><div class="grabber"></div>
+    <div class="sheet-head"><button class="nav-btn" data-a="closeSheet" style="justify-self:start">Anuluj</button><h2>Ustawienia maszyny</h2><button class="nav-btn bold" data-a="setupSave" style="justify-self:end">Zapisz</button></div>
+    <p class="small muted" style="margin:0 4px 10px">${esc(exById(sheet.exId).name)}</p>
+    <label class="field"><span>Np. siedzisko 4, oparcie 2</span><input id="setup-in" value="${esc(S.setup[sheet.exId] || '')}" maxlength="80" autocomplete="off" enterkeyhint="done"></label></div>`,
 };
 
 // ---------- Trening: operacje ----------

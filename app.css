@@ -733,3 +733,14 @@ button.brand-card { width: 100%; text-align: left; color: inherit; font: inherit
 /* v2.2.2 (Greg): karta Ciało stała — bez przewijania i bez „gumy” iOS */
 html.no-scroll, html.no-scroll body { overflow: hidden; overscroll-behavior: none; }
 .list + .chips { margin-top: 10px; } /* „Na dziś” nie styka się ze skrótami partii */
+.bh-days.wk-dd { top: 0; margin-top: 8px; } /* v2.2.3: dni w karcie Trening jak na Ciele */
+#main.enter .wk-dd .on i { animation: pop .45s var(--ease-spring) both; animation-delay: calc(var(--k, 0) * 40ms + 300ms); }
+
+/* 2.2.3 — przegląd spójności */
+.ic-mute { color: var(--label-2); }
+.ic-warn { color: var(--orange); }
+.voice-list .list-row > .ic { width: 20px; height: 20px; } /* podgląd dyktowania: ikony zamiast emoji */
+.kv > .tile:last-child:nth-child(odd) { grid-column: 1 / -1; } /* nieparzysty ostatni kafelek na całą szerokość — bez dziury */
+.list-row[aria-pressed] > .check-mark { height: 22px; border-radius: 50%; border: 1.5px solid var(--label-3); display: grid; place-items: center; font-size: 13px; line-height: 1; color: #0B0B0C; transition: background-color .15s, border-color .15s; }
+.list-row[aria-pressed="true"] > .check-mark { background: var(--accent); border-color: var(--accent); }
+.list + .voice-card { margin-top: 12px; } /* plan: pole dyktowania stykało się z listą ćwiczeń dnia */

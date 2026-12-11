@@ -332,9 +332,9 @@ VIEWS.group = (v) => {
     const r = recoveryStatus()[g];
     const last = lastTrained(g);
     const detail = r.st === 'green'
-      ? (r.light ? 'Ostatnio lekko obciążone.'
-        : last ? `Ostatnio trenowane ${daysAgoText(last)}.` : 'Brak treningów.')
-      : `Gotowe za ok. ${hoursText(r.readyAt - Date.now())} (${DF_DAYTIME.format(r.readyAt)}).`;
+      ? (r.light ? 'Ostatnio lekko obciążone' // 2.2.3: krótkie podpisy bez kropki (jak w całej aplikacji)
+        : last ? `Ostatnio trenowane ${daysAgoText(last)}` : 'Brak treningów')
+      : `Gotowe za ok. ${hoursText(r.readyAt - Date.now())} (${DF_DAYTIME.format(r.readyAt)})`;
     const wk = groupVolume(weekStats().ws).find((x) => x.g === g);
     const week = wk ? `<div class="small muted">Ten tydzień: ${wk.sets} ${plural(wk.sets, 'seria', 'serie', 'serii')}${wk.vol ? ` · ${fmt(wk.vol, 0)} kg` : ''}</div>` : '';
     b += `<div class="card status-card"><span class="st-dot" style="background:${ST[r.st].color}"></span><div><b>${ST[r.st].label}</b><div class="small muted">${detail}</div>${week}</div></div>`;

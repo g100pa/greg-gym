@@ -217,10 +217,12 @@ const voiceComplete = (res) => res.length > 0 && res.every((it) => it.ex && !it.
 let voiceTimer = null, voiceUndo = null, voiceBusy = false;
 const VOICE_HINT = '';
 
+// v2.2.0 (Greg): mikrofon (ikona, bez emoji) + fala, gdy przybywa tekst z dyktowania; po zapisie zielony ✓
+// 2.2.3: ten sam początek pola w treningu i w planie (w planie był 🎤 w podpowiedzi)
+const VC_HEAD = '<span class="vc-ic" aria-hidden="true"><svg class="vc-mic" viewBox="0 0 16 16"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15"/></svg><svg class="vc-ok" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg></span><span class="vc-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>';
 function voiceFieldHtml() {
   const txt = ui.vtext || '';
-  // v2.2.0 (Greg): mikrofon (ikona, bez emoji) + fala, gdy przybywa tekst z dyktowania; po zapisie zielony ✓
-  return `<div class="card voice-card"><div class="vc-row"><span class="vc-ic" aria-hidden="true"><svg class="vc-mic" viewBox="0 0 16 16"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15"/></svg><svg class="vc-ok" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg></span><span class="vc-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><textarea id="voice-text" class="note voice-field" data-f="voice" rows="1"
+  return `<div class="card voice-card"><div class="vc-row">${VC_HEAD}<textarea id="voice-text" class="note voice-field" data-f="voice" rows="1"
     placeholder="Np. przysiad 100 kg 5 razy" enterkeyhint="done"
     autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Powiedz albo wpisz, co zrobiłeś">${esc(txt)}</textarea></div>
     <div id="voice-out"${txt ? '' : ' class="hidden"'}><div id="voice-preview">${txt ? voicePreviewHtml(parseVoice(txt)) : ''}</div>
@@ -230,12 +232,12 @@ function voiceFieldHtml() {
 function voicePreviewHtml(res) {
   if (!res.length) return '';
   return `<div class="list voice-list">${res.map((it) => {
-    if (!it.ex) return `<div class="list-row"><span aria-hidden="true">❓</span><div class="grow"><div class="t">Nieznane ćwiczenie</div><div class="s">„${esc(it.unknown)}”</div></div></div>`;
+    if (!it.ex) return `<div class="list-row">${IC.ask}<div class="grow"><div class="t">Nieznane ćwiczenie</div><div class="s">„${esc(it.unknown)}”</div></div></div>`;
     const n = it.sets.length;
     const what = it.missing.length
       ? `Brakuje: ${it.missing.join(', ')}`
       : `${n > 1 ? `${n} ${RUNLIKE[it.ex.type] ? plural(n, 'odcinek', 'odcinki', 'odcinków') : plural(n, 'seria', 'serie', 'serii')}: ` : ''}${esc(setLong(it.sets[0], it.ex.type))}${it.sets[0].warm ? ' · rozgrzewka' : ''}`;
-    return `<div class="list-row"><span aria-hidden="true">${it.missing.length ? '⚠️' : '✅'}</span><div class="grow"><div class="t">${esc(it.ex.name)}</div><div class="s">${what}</div></div></div>`;
+    return `<div class="list-row">${it.missing.length ? IC.warn : IC.done}<div class="grow"><div class="t">${esc(it.ex.name)}</div><div class="s">${what}</div></div></div>`;
   }).join('')}</div>`;
 }
 function voiceUpdate(auto = true) {
@@ -261,7 +263,7 @@ function voiceApply() {
   if (!res || !voiceComplete(res)) { if ((ui.vtext || '').trim()) toast('Niepełne polecenie'); return; }
   voiceBusy = true;
   const ta = $('#voice-text'); if (ta) { ta.readOnly = true; ta.blur(); }
-  const hint = $('#voice-hint'); if (hint) hint.textContent = '✅ Zapisuję…';
+  const hint = $('#voice-hint'); if (hint) hint.textContent = 'Zapisuję…';
   setTimeout(() => { try { voiceCommit(res); } finally { voiceBusy = false; } }, 350);
 }
 function voiceCommit(res) {
@@ -384,14 +386,14 @@ const pvText = (x) => {
 function planVoicePreview(res) {
   if (!res.length) return '';
   return `<div class="list voice-list">${res.map((x) => x.ex
-    ? `<div class="list-row"><span aria-hidden="true">✅</span><div class="grow"><div class="t">${esc(x.ex.name)}</div><div class="s">${esc(pvText(x))}</div></div></div>`
-    : `<div class="list-row"><span aria-hidden="true">❓</span><div class="grow"><div class="t">Nieznane ćwiczenie</div><div class="s">„${esc(x.unknown)}”</div></div></div>`).join('')}</div>`;
+    ? `<div class="list-row">${IC.done}<div class="grow"><div class="t">${esc(x.ex.name)}</div><div class="s">${esc(pvText(x))}</div></div></div>`
+    : `<div class="list-row">${IC.ask}<div class="grow"><div class="t">Nieznane ćwiczenie</div><div class="s">„${esc(x.unknown)}”</div></div></div>`).join('')}</div>`;
 }
 function planVoiceHtml(pid, k) {
   const txt = (ui.pv && ui.pv[`${pid}:${k}`]) || '';
-  return `<div class="card voice-card"><textarea class="note voice-field" data-f="pvoice" data-id="${pid}" data-k="${k}" rows="1"
-    placeholder="🎤 Np. przysiad 4 serie, wykroki" enterkeyhint="done" autocomplete="off" autocorrect="off" spellcheck="false"
-    aria-label="Powiedz albo wpisz ćwiczenia do planu">${esc(txt)}</textarea>
+  return `<div class="card voice-card"><div class="vc-row">${VC_HEAD}<textarea class="note voice-field" data-f="pvoice" data-id="${pid}" data-k="${k}" rows="1"
+    placeholder="Np. przysiad 4 serie, wykroki" enterkeyhint="done" autocomplete="off" autocorrect="off" spellcheck="false"
+    aria-label="Powiedz albo wpisz ćwiczenia do planu">${esc(txt)}</textarea></div>
     <div id="pv-${k}"${txt ? '' : ' class="hidden"'}>${txt ? planVoicePreview(planVoiceParse(txt)) : ''}</div></div>`;
 }
 function planVoiceAdd(p, k, res) {
@@ -427,6 +429,7 @@ document.addEventListener('input', (ev) => {
   ui.pv = ui.pv || {};
   ui.pv[`${el.dataset.id}:${el.dataset.k}`] = el.value;
   autosize(el);
+  voiceHear(el); // 2.2.3
   pvUpdate(el, true);
 });
 document.addEventListener('keydown', (ev) => {
