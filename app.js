@@ -3,7 +3,7 @@
 'use strict';
 
 const VERSION = '2.5.0';
-const BUILD = 1; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const BUILD = 4; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -119,7 +119,6 @@ function scState(k) {
 }
 const scUrl = (f) => `shortcuts/${encodeURIComponent(f.name)}.shortcut`;
 const scLabel = (t) => t.replace(/ ([aiouwz]) /gi, ' $1\u00A0'); // „i” nie zostaje samo na końcu linii
-const SHORTCUT = 'Kopia zapasowa'; // v1.9: Skrót Apple, który zapisuje kopię (ściąga: docs/backup-shortcut.md); v2.0.6: nazwa zmieniona z „GREG Gym kopia” (Greg)
 const CHEV = '<svg class="chev" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5"/></svg>';
 
 // ---------- Dane ----------
@@ -554,29 +553,29 @@ function balancedHint(e, it, sets) {
   const [lo, hi] = repRange(e, it, reps[0]);
   const was = top > 0 ? `${kg(top)} × ${reps.join(', ')}` : `${reps.join(', ')} powt.`;
   const head = `Ostatnio ${was}${rirT}`;
-  if (lowR < lo) { hintT = { w: top > 0 ? top : null, r: lo }; return `${head} — dziś ${top > 0 ? 'ten sam ciężar, ' : ''}dobij do ${lo} powt. w każdej serii.`; }
+  if (lowR < lo) { hintT = { w: top > 0 ? top : null, r: lo }; return `${head} — dziś ${top > 0 ? `${kg(top)} × ${lo}` : `${lo} powt.`} w każdej serii`; }
   const atTop = lowR >= hi, early = rir != null && rir >= 4 && lowR >= Math.round((lo + hi) / 2);
   if (atTop && rir != null && rir <= 1) hintT = { w: top > 0 ? top : null, r: hi };
-  if (atTop && rir != null && rir <= 1) return `${head} — góra zakresu, ale bez zapasu: dziś powtórz ${top > 0 ? kg(top) + ' × ' + hi : hi + ' powt.'}.`;
+  if (atTop && rir != null && rir <= 1) return `${head} — bez zapasu: dziś znów ${top > 0 ? kg(top) + ' × ' + hi : hi + ' powt.'}`;
   if ((atTop || early) && top > 0 && gearMode(e.id) === 'kb') { // 2.4.0: kettle mają stałe rozmiary — następna albo więcej powtórzeń
     const nx = KB_SIZES.find((x) => x > top + 1e-9);
     hintT = nx ? { w: nx, r: lo } : { w: top, r: lowR + 1 };
-    return nx ? `${head} — ${atTop ? `góra zakresu ${lo}–${hi}` : 'duży zapas'}: dziś ${kg(nx)} × ${lo}.` : `${head} — najcięższa kettla: dziś ${kg(top)}, celuj w ${lowR + 1} powt.`;
+    return nx ? `${head} — ${atTop ? `góra zakresu ${lo}–${hi}` : 'duży zapas'}: dziś ${kg(nx)} × ${lo}` : `${head} — najcięższa kettla: dziś ${kg(top)} × ${lowR + 1}`;
   }
   if ((atTop || early) && top >= dbCap(e.id)) { // 2.4.0: cięższych hantli nie ma — rośnie liczba powtórzeń
     hintT = { w: DB_MAX, r: lowR + 1 };
-    return `${head} — najcięższe hantle: dziś ${kg(DB_MAX)}, celuj w ${lowR + 1} powt.`;
+    return `${head} — najcięższe hantle: dziś ${kg(DB_MAX)} × ${lowR + 1}`;
   }
   if (atTop || early) {
     if (bw && top <= 0) hintT = /podciąg|poręcz|dipy/i.test(e.name) ? { w: 2.5, r: lo } : { w: null, r: lowR + 1 };
-    if (bw && top <= 0) return /podciąg|poręcz|dipy/i.test(e.name) ? `${head} — góra zakresu ${lo}–${hi}: dziś dociąż +2,5 kg i ${lo} powt.`
-      : `${head} — góra zakresu ${lo}–${hi}: dziś trudniejsza wersja (wolniej, z pauzą) albo ${lowR + 1} powt.`; // pompki, brzuch — bez pasa
+    if (bw && top <= 0) return /podciąg|poręcz|dipy/i.test(e.name) ? `${head} — góra zakresu ${lo}–${hi}: dziś +2,5 kg × ${lo}`
+      : `${head} — góra zakresu ${lo}–${hi}: dziś ${lowR + 1} powt. albo trudniejsza wersja`; // pompki, brzuch — bez pasa
     const inc = Math.min(balancedInc(e, top), dbCap(e.id) - top);
     hintT = { w: top + inc, r: lo };
-    return `${head} — ${atTop ? `góra zakresu ${lo}–${hi}` : 'duży zapas'}: dziś ${kg(top + inc)} × ${lo}.`;
+    return `${head} — ${atTop ? `góra zakresu ${lo}–${hi}` : 'duży zapas'}: dziś ${kg(top + inc)} × ${lo}`;
   }
   hintT = { w: top > 0 ? top : null, r: Math.min(hi, lowR + 1) };
-  return `${head} — dziś ${top > 0 ? kg(top) + ', ' : ''}celuj w ${Math.min(hi, lowR + 1)} powt.`; // v2.0.22: bez „(do 10, potem więcej kg)” — zakres stoi obok nazwy, tekst łamał się na 2 linie
+  return `${head} — dziś ${top > 0 ? `${kg(top)} × ${Math.min(hi, lowR + 1)}` : `${Math.min(hi, lowR + 1)} powt.`}`; // v2.0.22: bez „(do 10, potem więcej kg)” — zakres stoi obok nazwy, tekst łamał się na 2 linie
 }
 function progressHint(it, w) {
   hintT = null;
@@ -597,20 +596,20 @@ function progressHint(it, w) {
       if (hi >= top) hi = lo;
       hintT = { w: hi, r: Math.min(...sets.filter((s) => (s.w || 0) === top).map((s) => s.r)) || null };
       const range = lo === hi ? `ok. ${kg(lo)}` : `${fmt(lo, 2)}–${kg(hi)}`;
-      return `${head} — zacznij od ${kg(top)} jak ostatnio albo o 5–10% lżej (${range}).`;
+      return `${head} — dziś ${range}, 5–10% lżej`;
     }
-    return `${head} — zacznij od wyniku z ostatniego razu albo trochę lżej.`;
+    return `${head} — dziś jak ostatnio albo trochę lżej`;
   }
   if (e.type === 'wr' || e.type === 'bw') return balancedHint(e, it, sets);
   if (e.type === 'time') { // v2.0.19: ok. +5% (min. 5 s)
     const best = Math.max(...sets.map((s) => s.t)), add = Math.max(5, Math.round(best * 0.05 / 5) * 5);
     hintT = { t: best + add };
-    return `Ostatnio najdłużej ${fmtTime(best)} — dziś spróbuj ${fmtTime(best + add)}.`;
+    return `Ostatnio najdłużej ${fmtTime(best)} — dziś ${fmtTime(best + add)}`;
   }
   if (e.type === 'dist') { // v2.0.19: ok. +5% dystansu (wioślarz, spacer farmera)
     const best = Math.max(...sets.map((s) => s.d)), add = Math.max(10, Math.round(best * 0.05 / 10) * 10);
     hintT = { d: best + add };
-    return `Ostatnio najdalej ${fmt(best, 0)} m — dziś spróbuj ${fmt(best + add, 0)} m.`;
+    return `Ostatnio najdalej ${fmt(best, 0)} m — dziś ${fmt(best + add, 0)} m`;
   }
   return '';
 }
@@ -622,12 +621,12 @@ function runHint(sets, days, type = 'run') {
     const avgD = dd.length ? dd.reduce((a, s) => a + s.d, 0) / dd.length : 0;
     const avgT = tt.length ? tt.reduce((a, s) => a + s.t, 0) / tt.length : 0;
     last = `${n} × ${avgD ? fmtDist(Math.round(avgD / 10) * 10) : fmtTime(avgT)}${avgD && avgT ? `, średnio ${fmtTime(avgT)} (${fmtPace(avgT / (avgD / 1000), type)})` : ''}`;
-    if (days > BREAK_DAYS) return `Przerwa ${days} dni — ostatnio ${last}. Dziś zacznij spokojniej: mniej odcinków albo wolniej.`;
-    return `Ostatnio ${last} — dziś spróbuj tyle samo odcinków o 1–2 s szybciej albo jeden odcinek więcej.`;
+    if (days > BREAK_DAYS) return `Przerwa ${days} dni — dziś spokojniej: mniej odcinków albo wolniej`;
+    return `Ostatnio ${last} — dziś tyle samo odcinków 1–2 s szybciej albo jeden więcej`;
   }
   last = setLong(sets[0], type);
-  if (days > BREAK_DAYS) return `Przerwa ${days} dni — ostatnio ${last}. Dziś zacznij spokojniej: krócej albo wolniej niż ostatnio.`;
-  return `Ostatnio ${last} — dziś ten sam dystans trochę szybciej albo ok. 10% dalej spokojnym tempem.`;
+  if (days > BREAK_DAYS) return `Przerwa ${days} dni — dziś spokojniej: krócej albo wolniej`;
+  return `Ostatnio ${last} — dziś ten sam dystans szybciej albo ok. 10% dalej`;
 }
 // Notatki przy seriach z ostatniego razu (np. „ból barku”) — żeby nie zapomnieć.
 function lastNotes(it, w) {
@@ -958,7 +957,7 @@ function rowDelete(ds) {
     const p = planById(ds.id);
     if (!p || !p.days[+ds.k]) return;
     const [gone] = p.days.splice(+ds.k, 1);
-    removed('Dzień usunięty', () => {
+    removed('Usunięto dzień', () => {
       if (p.days.some((d) => d.name === gone.name)) gone.name = newPlanDay(p).name; // w międzyczasie ktoś zajął nazwę
       p.days.splice(Math.min(+ds.k, p.days.length), 0, gone);
     });
@@ -970,7 +969,7 @@ function rowDelete(ds) {
     if (k < 0) return;
     const [gone] = l.splice(k, 1);
     if (!l.length) delete S.goals[id];
-    removed('Cel usunięty', () => { const now = S.goals[id] || (S.goals[id] = []); now.splice(Math.min(k, now.length), 0, gone); });
+    removed('Usunięto cel', () => { const now = S.goals[id] || (S.goals[id] = []); now.splice(Math.min(k, now.length), 0, gone); });
   }
 }
 function planDayItems(w) {
@@ -1484,7 +1483,7 @@ function workoutsByDay() {
 }
 const CAL_END_Y = 2050;
 // Pucharek z liczbą w czaszy (kalendarz w Historii).
-const cupBadge = (n) => `<span class="cal-cup" aria-hidden="true"><i>🏆</i>${n > 1 ? `<b>${n > 9 ? '9+' : n}</b>` : ''}</span>`; // BUILD 12 (Greg): ten sam pucharek co przy serii, przyklejony do pierścienia dnia
+const cupBadge = (n) => `<span class="cal-cup" aria-hidden="true">${IC.trophy}${n > 1 ? `<b>${n > 9 ? '9+' : n}</b>` : ''}</span>`; // BUILD 12 (Greg): ten sam pucharek co przy serii, przyklejony do pierścienia dnia
 function calendarCard(byDay, stick) {
   if (ui.calM == null) { const d = new Date(); ui.calM = new Date(d.getFullYear(), d.getMonth(), 1).getTime(); }
   if (!ui.calD) ui.calD = todayISO();
@@ -1583,7 +1582,7 @@ const VIEWS = {
 
   wdetail(v) {
     const w = S.workouts.find((x) => x.id === v.id);
-    if (!w) return { title: 'Trening', body: '<div class="empty">Nie ma takiego treningu.</div>' };
+    if (!w) return { title: 'Trening', body: '<div class="empty">Nie ma takiego treningu</div>' };
     const st = wStats(w), prs = (w.prs || []).length;
     let b = `<p class="subtitle">${esc(DF.full.format(w.start))}, ${DF.time.format(w.start)}–${DF.time.format(w.end)}${w.src ? ` · ${esc(w.src)}` : ''}</p>`;
     b += `<div class="kv">
@@ -1608,11 +1607,11 @@ const VIEWS = {
   // v1.12: edycja planu — nazwa, dni (nazwa do zmiany), ćwiczenia z liczbą serii i zakresem powtórzeń.
   plan(v) {
     const p = planById(v.id);
-    if (!p) return { title: 'Plan', body: '<div class="empty">Nie ma takiego planu.</div>', backLabel: 'Trening' };
+    if (!p) return { title: 'Plan', body: '<div class="empty">Nie ma takiego planu</div>', backLabel: 'Trening' };
     const td = planToday(p); // v1.16
-    let b = `<div class="card name-card"><input class="plan-name" data-f="pname" data-id="${p.id}" value="${esc(p.name)}" placeholder="Nazwa planu" aria-label="Nazwa planu" autocomplete="off" enterkeyhint="done"><button class="icon-btn" data-a="planRename" aria-label="Zmień nazwę planu">${IC.pen}</button></div>`;
+    let b = `<button class="card name-card" data-a="planRename" data-id="${p.id}" aria-label="Zmień nazwę planu"><span class="plan-name">${esc(p.name || 'Plan')}</span>${IC.pen}</button>`;
     p.days.forEach((d, k) => {
-      b += `<div class="day-h"><input class="day-name" data-f="dname" data-id="${p.id}" data-k="${k}" value="${esc(d.name)}" placeholder="Dzień" aria-label="Nazwa dnia" autocomplete="off" enterkeyhint="done">${td.d === d && p.days.length > 1 ? `<span class="badge">${td.ok ? 'Na dziś' : 'Następny'}</span>` : ''}<button class="icon-btn" data-a="planRename" data-k="${k}" aria-label="Zmień nazwę dnia">${IC.pen}</button><button class="icon-btn" data-a="planDayMenu" data-id="${p.id}" data-k="${k}" aria-label="Opcje dnia">⋯</button></div>`;
+      b += `<div class="day-h"><button class="day-name" data-a="planRename" data-id="${p.id}" data-k="${k}">${esc(dayName(d))}</button>${td.d === d && p.days.length > 1 ? `<span class="badge">${td.ok ? 'Na dziś' : 'Następny'}</span>` : ''}<button class="icon-btn" data-a="planRename" data-id="${p.id}" data-k="${k}" aria-label="Zmień nazwę dnia">${IC.pen}</button><button class="icon-btn" data-a="planDayMenu" data-id="${p.id}" data-k="${k}" aria-label="Opcje dnia">⋯</button></div>`;
       if (d.items.length) {
         b += `<div class="list">${d.items.map((x, j) => swRow('pitem', `data-id="${p.id}" data-k="${k}" data-j="${j}"`, `<button class="list-row" data-a="planItemMenu" data-id="${p.id}" data-k="${k}" data-j="${j}"><div class="grow"><div class="t">${esc(exById(x.exId).name)}</div>${x.sup ? `<div class="s">Superseria ${x.sup}</div>` : ''}</div><div class="v">${esc(planItemText(x))}</div></button>`)).join('')}</div>`;
       }
@@ -1633,7 +1632,7 @@ const VIEWS = {
     const e = exById(v.id), type = e.type, rec = records(e.id, type), hist = exHistory(e.id);
     let b = `<p class="subtitle">${esc(e.group)} · ${esc(TYPES[type].label)}${e.custom ? ' · własne' : ''}</p>`;
     const goals = goalsOf(e.id); // v1.16: cele (od 2.3.0 kilka na ćwiczenie)
-    b += `<div class="list">${!RUNLIKE[type] ? `<button class="list-row" data-a="setupEdit" data-id="${e.id}"><div class="grow"><div class="t">Ustawienia maszyny</div>${S.setup[e.id] ? `<div class="s">${esc(S.setup[e.id])}</div>` : ''}</div>${CHEV}</button>` : ''}${goals.map((g) => goalRow(e, g, `data-a="goalEdit" data-id="${e.id}" data-gid="${g.i}"`, `Cel: ${esc(goalLabel(e, g))}`)).join('')}${goals.length ? '' : `<button class="list-row" data-a="goalEdit" data-id="${e.id}"><div class="grow"><div class="t">Cel</div></div><div class="v muted">Ustaw</div>${CHEV}</button>`}</div>${goals.length ? `<button class="btn btn-tinted" data-a="goalEdit" data-id="${e.id}">＋ Dodaj cel</button>` : ''}`; // v1.12
+    b += `<div class="list">${!RUNLIKE[type] ? `<button class="list-row" data-a="setupEdit" data-id="${e.id}"><div class="grow"><div class="t">Ustawienia stanowiska</div>${S.setup[e.id] ? `<div class="s">${esc(S.setup[e.id])}</div>` : ''}</div>${CHEV}</button>` : ''}${goals.map((g) => goalRow(e, g, `data-a="goalEdit" data-id="${e.id}" data-gid="${g.i}"`, `Cel: ${esc(goalLabel(e, g))}`)).join('')}${goals.length ? '' : `<button class="list-row" data-a="goalEdit" data-id="${e.id}"><div class="grow"><div class="t">Cel</div></div><div class="v muted">Ustaw</div>${CHEV}</button>`}</div>${goals.length ? `<button class="btn btn-tinted" data-a="goalEdit" data-id="${e.id}">＋ Dodaj cel</button>` : ''}`; // v1.12
     if (!hist.length) {
       b += emptyState('results', 'Brak wyników');
     } else {
@@ -1755,7 +1754,7 @@ function bestResults() { // najlepszy wynik każdego ćwiczenia (główna miara 
   }
   return out.sort((a, b) => b.t - a.t);
 }
-const prRow = (x) => `<button class="list-row" data-a="openEx" data-id="${x.exId || x.id}"><span class="pr-ic" aria-hidden="true">${IC.trophy}</span><div class="grow"><div class="t">${esc(x.name)}</div><div class="s">${esc(x.what)}</div></div><div class="v small">${esc(DF.short ? DF.short.format(x.t) : DF.dayY.format(x.t))}</div>${CHEV}</button>`;
+const prRow = (x) => `<button class="list-row" data-a="openEx" data-id="${x.exId || x.id}"><span class="pr-ic" aria-hidden="true">${IC.trophy}</span><div class="grow"><div class="t">${esc(x.name)}</div><div class="s">${esc(x.what)}</div></div><div class="v small">${esc(scDate(x.t))}</div>${CHEV}</button>`;
 function recordsSection() {
   const n = prCount(), last = recentPRs(3);
   let b = '<div class="section-h">Rekordy</div>';
@@ -2049,7 +2048,7 @@ function itemCard(w, it, i, mode = 'active') {
   // v1.12: zakres powtórzeń z planu (np. 8–12) obok nazwy i stałe ustawienia maszyny nad podpowiedziami.
   const warm = active && itemType(it) === 'wr' && !it.sets.some((s) => s.warm) ? `<button class="rest-chip warm-chip" data-a="warmAdd" data-i="${i}">＋ Rozgrzewka</button>` : ''; // v2.0.23 (wybór Grega)
   const goal = it.lo ? `<span class="goal-chip" aria-label="Cel: ${it.lo}–${it.hi} powtórzeń">${it.lo}–${it.hi} powt.</span>` : '';
-  const setup = S.setup[e.id] ? `<button class="ex-hint setup" data-a="setupEdit" data-id="${e.id}" aria-label="Ustawienia maszyny: ${esc(S.setup[e.id])} — zmień">${IC.gear}<span>${esc(S.setup[e.id])}</span></button>` : '';
+  const setup = S.setup[e.id] ? `<button class="ex-hint setup" data-a="setupEdit" data-id="${e.id}" aria-label="Ustawienia stanowiska: ${esc(S.setup[e.id])} — zmień">${IC.gear}<span>${esc(S.setup[e.id])}</span></button>` : '';
   return `<section class="excard${it.sup ? ' sup' : ''}">
     ${firstSup ? `<div class="sup-label">Superseria ${it.sup}</div>` : ''}
     <header><button class="ex-name" data-a="openEx" data-id="${e.id}">${esc(e.name)}</button><button class="icon-btn" data-a="itemMenu" data-i="${i}" aria-label="Opcje ćwiczenia">⋯</button></header>
@@ -2498,7 +2497,7 @@ function swEatClick() {
 function swDelete(sw) {
   const ds = { ...sw.dataset }, row = sw.lastElementChild;
   // Zapisany trening to historia — pytamy, zamiast kasować samym ruchem palca.
-  if (ds.sw === 'wk') { swClose(sw); ask('Tego nie można cofnąć', 'Usuń trening', () => { S.workouts = S.workouts.filter((w) => w.id !== ds.id); recomputeAllPRs(); save(); render(); toast('Trening usunięty'); }); return; }
+  if (ds.sw === 'wk') { swClose(sw); ask('Tego nie można cofnąć', 'Usuń trening', () => { S.workouts = S.workouts.filter((w) => w.id !== ds.id); recomputeAllPRs(); save(); render(); toast('Usunięto trening'); }); return; }
   const done = () => (ds.sw ? rowDelete(ds) : delSet(+ds.i, +ds.j));
   if (swOpenEl === sw) swOpenEl = null;
   if (reduceMotion()) { done(); return; }
@@ -2522,7 +2521,7 @@ function delSet(i, j) {
     const r = document.querySelector(`.srow[data-i="${i}"][data-j="${k}"]`);
     if (r) r.classList.add('row-in');
   };
-  toast('Seria usunięta', { a: 'undo', label: 'Cofnij' });
+  toast('Usunięto serię', { a: 'undo', label: 'Cofnij' });
 }
 document.addEventListener('pointerdown', (e) => {
   const sw = e.target.closest ? e.target.closest('.sw') : null;
@@ -2640,7 +2639,7 @@ const SHEETS = {
     <label class="field"><span>Nazwa</span><input id="exf-name" value="${esc(s.name)}" placeholder="np. Wyciskanie na suwnicy Smitha" autocomplete="off" enterkeyhint="done"></label>
     <label class="field"><span>Partia mięśni</span><select id="exf-group">${GROUPS.map((g) => `<option${g === s.group ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select></label>
     <label class="field"><span>Rodzaj wyniku</span><select id="exf-type"${used ? ' disabled' : ''}>${Object.entries(TYPES).map(([k, t]) => `<option value="${k}"${k === s.etype ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select></label>
-    ${used ? '<p class="small muted" style="margin:0 4px">Rodzaj zablokowany — są zapisane serie.</p>' : ''}</div>`;
+    ${used ? '<p class="small muted" style="margin:0 4px">Rodzaj zablokowany — są zapisane serie</p>' : ''}</div>`;
   },
 
   body: () => {
@@ -2720,7 +2719,7 @@ const SHEETS = {
     <label class="field"><span>Dzień</span><input id="ff-d" type="date" value="${esc(s.d)}" max="${todayISO()}"></label>
     ${f('kcal', s.kt ? `Kcal <span class="muted">/ ${fmt(s.kt, 0)}</span>` : 'Kcal', 'np. 2400')}
     <div class="meas-grid">${f('p', 'Białko (g)', '—')}${f('f', 'Tłuszcze (g)', '—')}${f('c', 'Węglowodany (g)', '—')}</div>
-    ${s.had ? '<p class="small muted" style="margin:0 4px">Ten dzień jest już zapisany — zostanie zastąpiony.</p>' : ''}</div>`;
+    ${s.had ? '<p class="small muted" style="margin:0 4px">Ten dzień jest już zapisany — zostanie zastąpiony</p>' : ''}</div>`;
   },
 
   // v1.12: kalkulator talerzy; 2.4.0 BUILD 12 (Greg: „jeden system dla wszystkich”): każde okno sprzętu = rysunek, stojak/siatka, − / +;
@@ -2793,13 +2792,19 @@ const SHEETS = {
     ${goals.length ? `<div class="section-h" style="margin-left:4px">Cel osiągnięty</div><div class="list rec">${goals.map(([e, g]) => `<div class="list-row"><div class="grow"><div class="t">${esc(e.name)}</div><div class="s">${esc(goalLabel(e, g))}</div></div></div>`).join('')}</div>` : ''}
     ${prs.length ? `<div class="section-h" style="margin-left:4px">Nowe rekordy</div><div class="list rec">${prGroups(prs).map((g) => `<div class="list-row"><div class="grow"><div class="t">${esc(g.name)}</div>${g.items.map((p) => `<div class="s">${esc(p.what)}: ${esc(p.v)}${p.old ? ` (było ${esc(p.old)})` : ''}</div>`).join('')}</div></div>`).join('')}</div>` : ''}
     <button class="btn btn-primary" data-a="closeSheet">Gotowe</button>
-    ${backed ? '<p class="center small muted backed">✓ Kopia zapisana</p>' : '<button class="btn btn-tinted" data-a="quickBackup">Zrób kopię</button>'}</div></div>`;
+    ${backed ? '<p class="center small muted backed">✓ Zapisano kopię</p>' : '<button class="btn btn-tinted" data-a="quickBackup">Zrób kopię</button>'}</div></div>`;
   },
   weekgoal: () => sheetWrap('Cel tygodnia', `<p class="small muted" style="margin:0 4px 10px">Dni z treningiem od poniedziałku do niedzieli</p>
     <div class="seg" role="tablist" aria-label="Dni w tygodniu">${[1, 2, 3, 4, 5, 6, 7].map((k) => `<button class="${k === S.weekGoal ? 'on' : ''}" role="tab" aria-selected="${k === S.weekGoal}" data-a="weekGoalSet" data-v="${k}">${k}</button>`).join('')}</div>`), // v2.0.1
   // v2.0: zamiast systemowego okienka; 2.2.3: Anuluj | tytuł | Zapisz jak w innych formularzach (było Gotowe u góry i Zapisz na dole)
-  setup: () => `<div class="sheet" role="dialog" aria-modal="true" aria-label="Ustawienia maszyny"><div class="grabber"></div>
-    <div class="sheet-head"><button class="nav-btn" data-a="closeSheet" style="justify-self:start">Anuluj</button><h2>Ustawienia maszyny</h2><button class="nav-btn bold" data-a="setupSave" style="justify-self:end">Zapisz</button></div>
+  rename: () => {
+    const p = planById(sheet.id), t = sheet.k == null ? p : p && p.days[sheet.k], title = sheet.k == null ? 'Nazwa planu' : 'Nazwa dnia';
+    return `<div class="sheet" role="dialog" aria-modal="true" aria-label="${title}"><div class="grabber"></div>
+    <div class="sheet-head"><button class="nav-btn" data-a="closeSheet" style="justify-self:start">Anuluj</button><h2>${title}</h2><button class="nav-btn bold" data-a="renameSave" style="justify-self:end">Zapisz</button></div>
+    <label class="field"><input id="rename-in" value="${esc((t && t.name) || '')}" maxlength="40" autocomplete="off" enterkeyhint="done" aria-label="${title}"></label></div>`;
+  },
+  setup: () => `<div class="sheet" role="dialog" aria-modal="true" aria-label="Ustawienia stanowiska"><div class="grabber"></div>
+    <div class="sheet-head"><button class="nav-btn" data-a="closeSheet" style="justify-self:start">Anuluj</button><h2>Ustawienia stanowiska</h2><button class="nav-btn bold" data-a="setupSave" style="justify-self:end">Zapisz</button></div>
     <p class="small muted" style="margin:0 4px 10px">${esc(exById(sheet.exId).name)}</p>
     <label class="field"><span>Np. siedzisko 4, oparcie 2</span><input id="setup-in" value="${esc(S.setup[sheet.exId] || '')}" maxlength="80" autocomplete="off" enterkeyhint="done"></label></div>`,
 };
@@ -2890,7 +2895,7 @@ async function doBackup() {
       setTimeout(() => URL.revokeObjectURL(url), 4000);
     }
     S.lastBackup = new Date().toISOString();
-    save(); render(); if (sheet) renderSheet(); toast('Kopia zapisana');
+    save(); render(); if (sheet) renderSheet(); toast('Zapisano kopię');
   } catch (e) {
     toast(e && e.name === 'AbortError' ? 'Kopia anulowana' : 'Nie udało się zrobić kopii');
   }
@@ -2922,7 +2927,7 @@ function applyRestore(o, ws) {
   S.lastBackup = o.exportedAt || null;
   EXMAP = null; sortW(); recomputeAllPRs(); save();
   nav.stacks[nav.tab] = []; render(true);
-  toast('Przywrócono dane z kopii');
+  toast('Przywrócono kopię');
 }
 
 // ---------- Bieg ze Stravy (v1.10) ----------
@@ -3730,7 +3735,7 @@ const ACTIONS = {
         run: () => addWarmup(w, it),
       });
     }
-    if (!RUNLIKE[itemType(it)]) acts.push({ label: S.setup[it.exId] ? 'Zmień ustawienia maszyny' : 'Ustawienia maszyny', run: () => ACTIONS.setupEdit({ id: it.exId }) });
+    if (!RUNLIKE[itemType(it)]) acts.push({ label: S.setup[it.exId] ? 'Zmień ustawienia stanowiska' : 'Ustawienia stanowiska', run: () => ACTIONS.setupEdit({ id: it.exId }) });
     if (i < w.items.length - 1 && !(it.sup && w.items[i + 1].sup === it.sup)) acts.push({ label: 'Superseria z następnym', run: () => { linkSup(w, i); redraw(); } });
     if (it.sup) acts.push({ label: 'Rozłącz superserię', run: () => { delete it.sup; normSup(w); redraw(); } });
     if (i > 0) acts.push({ label: 'Przesuń wyżej', run: () => { moveItem(w, i, -1); redraw(); } });
@@ -3810,7 +3815,7 @@ const ACTIONS = {
   delWGo(d) {
     S.workouts = S.workouts.filter((w) => w.id !== d.id);
     recomputeAllPRs(); save(); back();
-    toast('Trening usunięty');
+    toast('Usunięto trening');
   },
 
   openEx(d) { push({ view: 'exercise', id: d.id }); },
@@ -3863,11 +3868,18 @@ const ACTIONS = {
     if (!p) return;
     p.days.push(newPlanDay(p)); save(); render();
   },
-  planRename(d) { // ołówek przy nazwie: kursor od razu, cała nazwa zaznaczona
-    const el = $(d.k != null ? `#main .day-name[data-k="${d.k}"]` : '#main .plan-name');
+  planRename(d) { // 2.5.0 (Greg, nagranie): zmiana nazwy w oknie jak inne formularze; kursor na końcu, bez zaznaczania
+    openSheet({ type: 'rename', id: d.id, k: d.k != null ? +d.k : null });
+    const el = $('#rename-in');
     if (!el) return;
     el.focus();
-    try { el.setSelectionRange(0, el.value.length); } catch (x) { /* bez zaznaczenia */ }
+    try { el.setSelectionRange(el.value.length, el.value.length); } catch (x) { /* bez kursora na końcu */ }
+  },
+  renameSave() {
+    const p = planById(sheet.id), t = sheet.k == null ? p : p && p.days[sheet.k], el = $('#rename-in');
+    const name = el ? el.value.trim().slice(0, 40) : '';
+    if (t && name) { t.name = name; save(); } // puste pole = nazwa bez zmian
+    closeSheet(); render();
   },
   planAddEx(d) { openSheet({ type: 'picker', sel: [], q: '', target: { p: d.id, k: +d.k } }); },
   planStart(d, el) {
@@ -3998,7 +4010,7 @@ const ACTIONS = {
     x.i = old ? old.i : newGid();
     // ten sam cel w innym zapisie (np. te same powtórzenia, ten sam dystans) zastępuje poprzedni, zamiast dublować
     const rest = list.filter((y) => y.i !== x.i && !goalSameSlot(e, y, x));
-    S.goals[e.id] = goalSort(e, [...rest, x]); save(); closeSheet(); render(); toast('Cel zapisany');
+    S.goals[e.id] = goalSort(e, [...rest, x]); save(); closeSheet(); render(); toast('Zapisano cel');
   },
   goalDel() {
     const id = sheet.exId, gid = sheet.gid;
@@ -4683,13 +4695,6 @@ document.addEventListener('input', (ev) => {
   if (f === 'voice' || f === 'pvoice') return; // obsługa w voice.js
   if (f === 'exq') { ui.exq = el.value; $('#ex-list').innerHTML = exList(); return; }
   if (f === 'pickq') { sheet.q = el.value; $('#pick-list').innerHTML = pickerList(); return; }
-  if (f === 'pname' || f === 'dname') { // v1.12: nazwy planu i dni — zapis od razu, bez przerysowania (klawiatura zostaje)
-    const p = planById(el.dataset.id);
-    if (!p) return;
-    if (f === 'pname') p.name = el.value.slice(0, 40);
-    else if (p.days[+el.dataset.k]) p.days[+el.dataset.k].name = el.value.slice(0, 40);
-    save(); return;
-  }
   const w = curW();
   if (!w) return;
   if (f === 'wnote') { w.note = el.value; autosize(el); persist(); return; }
@@ -4731,6 +4736,7 @@ document.addEventListener('keydown', (ev) => {
   if ((ev.key === 'Enter' || ev.key === ' ') && t instanceof SVGElement && t.getAttribute('role') === 'button' && t.dataset.a) { ev.preventDefault(); t.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
 });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'setup-in') { ev.preventDefault(); ACTIONS.setupSave(); } });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'rename-in') { ev.preventDefault(); ACTIONS.renameSave(); } });
 window.addEventListener('scroll', onScroll, { passive: true });
 
 // Stoper aktywnego treningu.
