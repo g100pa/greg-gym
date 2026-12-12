@@ -2,8 +2,8 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '2.4.0';
-const BUILD = 13; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const VERSION = '2.4.1';
+const BUILD = 1; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -4532,6 +4532,33 @@ document.addEventListener('touchstart', (e) => {
 document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.list > .list-row[data-a="planItemMenu"]')) e.preventDefault(); });
 
 // ---------- Zdarzenia ----------
+// 2.4.0 (Greg): belka przewijania tylko OBOK długiej listy (nie obok kalendarza, wykresu, wyszukiwarki). Systemowa jest ukryta (app.css).
+const LIST_VIEWS = ['exercises', 'exercise', 'group', 'history', 'records', 'meas'];
+const listBar = document.createElement('div');
+listBar.className = 'listbar'; listBar.setAttribute('aria-hidden', 'true');
+let listBarT = 0;
+function listBarDraw() {
+  let lists = [], cT = 0, cB = 0;
+  if (sheet) {
+    const box = sheet.type === 'picker' && $('#sheet-root .sheet-body'), l = box && $('#pick-list');
+    if (l) { lists = [l]; const b = box.getBoundingClientRect(); cT = b.top; cB = b.bottom; }
+  } else if (LIST_VIEWS.includes(cur().view)) {
+    lists = [...document.querySelectorAll('#main .list')];
+    cT = ($('#main .cal-stick') || $('#nav')).getBoundingClientRect().bottom;
+    cB = $('.tabbar').getBoundingClientRect().top;
+  }
+  if (!lists.length) return listBar.classList.remove('on');
+  const top = lists[0].getBoundingClientRect().top, len = lists[lists.length - 1].getBoundingClientRect().bottom - top;
+  const a = Math.max(top, cT), L = Math.min(top + len, cB) - a;
+  if (len <= cB - cT || L < 60) return listBar.classList.remove('on'); // krótka lista albo ledwo widoczna
+  const h = Math.max(36, L * L / len), p = Math.min(1, Math.max(0, (cT - top) / (len - (cB - cT))));
+  if (!listBar.isConnected) document.body.appendChild(listBar);
+  listBar.style.height = h + 'px';
+  listBar.style.transform = `translateY(${a + Math.max(0, L - h) * p}px)`;
+  listBar.classList.add('on');
+  clearTimeout(listBarT); listBarT = setTimeout(() => listBar.classList.remove('on'), 900);
+}
+document.addEventListener('scroll', listBarDraw, { capture: true, passive: true });
 // 2.4.0 (Greg): przytrzymanie pola KG / +KG = okno sprzętu tej serii; zwykłe stuknięcie = klawiatura.
 // Pole leży w opakowaniu .kgw i póki w nim nie piszesz, nie łapie dotyku (bez lupy i zaznaczania iPhone'a),
 // a przewijanie i przesuwanie serii działają jak wszędzie (nic nie jest blokowane przy dotknięciu).

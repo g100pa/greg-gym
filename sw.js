@@ -1,10 +1,10 @@
 // Siłka (dawniej GREG Gym) — service worker: trzyma pliki aplikacji w pamięci telefonu, żeby działała offline.
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w app.js) — inaczej iPhone nie pobierze nowej wersji.
 'use strict';
-const VERSION = '2.4.0';
+const VERSION = '2.4.1';
 // BUILD: ukryty numer wgrania. Greg nie chce dopisków do wersji (2026-12-11) — gdy poprawka idzie pod tym samym
 // numerem, podbij BUILD (tu i w app.js). Inaczej sw.js się nie zmienia i iPhone zostaje na starych plikach.
-const BUILD = 13;
+const BUILD = 1;
 const CACHE = 'greg-gym-' + VERSION + '-' + BUILD;
 const FILES = [
   './',

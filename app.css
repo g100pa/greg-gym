@@ -35,6 +35,11 @@ html, body { margin: 0; background: var(--bg); color: var(--label); }
 /* 2.4.0: jak w aplikacji systemowej — napisów nie da się zaznaczyć ani przytrzymać do „Kopiuj”; w polach do pisania bez zmian. */
 html { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 input, textarea { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+/* 2.4.0: systemowej belki przewijania nie ma; .listbar rysuje ją tylko obok długiej listy (app.js, listBarDraw). */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
+.listbar { position: fixed; top: 0; right: 3px; width: 3px; border-radius: 2px; background: rgba(255, 255, 255, .35); z-index: 60; pointer-events: none; opacity: 0; transition: opacity .25s; }
+.listbar.on { opacity: 1; }
 body {
   font: 17px/1.35 var(--font);
   -webkit-font-smoothing: antialiased;
