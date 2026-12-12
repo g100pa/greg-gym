@@ -2,7 +2,7 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '2.4.1';
+const VERSION = '2.5.0';
 const BUILD = 1; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
@@ -767,7 +767,7 @@ function goalStatus(gi) {
 }
 function goalRow(e, g, attrs, title, sub = '') {
   const gi = goalInfo(e, g), w = gi.done ? 100 : Math.round(gi.pct * 100);
-  return `<button class="list-row vrow" ${attrs}><div class="grow"><div class="t">${title}</div><div class="s">${esc((sub ? sub + ' · ' : '') + goalStatus(gi))}</div><div class="vbar${gi.done ? ' ok' : ''}" aria-hidden="true"><i style="width:${Math.max(4, w)}%"></i></div></div>${CHEV}</button>`;
+  return swRow('goal', `data-id="${e.id}" data-gid="${g.i}"`, `<button class="list-row vrow" ${attrs}><div class="grow"><div class="t">${title}</div><div class="s">${esc((sub ? sub + ' · ' : '') + goalStatus(gi))}</div><div class="vbar${gi.done ? ' ok' : ''}" aria-hidden="true"><i style="width:${Math.max(4, w)}%"></i></div></div>${CHEV}</button>`);
 }
 // Karta Trening: cele (nieosiągnięte najpierw, potem wg postępu) + „Nowy cel”.
 function goalsSection() {
@@ -919,7 +919,60 @@ function dayText(d) {
   return d.items.length ? `${d.items.length} ${plural(d.items.length, 'ćwiczenie', 'ćwiczenia', 'ćwiczeń')} · ${sets} ${plural(sets, 'seria', 'serie', 'serii')}` : 'Bez ćwiczeń';
 }
 const planItemText = (x) => (x.lo ? `${x.n} × ${x.lo}–${x.hi}` : `${x.n} ${plural(x.n, 'seria', 'serie', 'serii')}`);
-function newPlanDay(p) { const k = p.days.length; return { id: uid(), name: `Dzień ${DAY_LETTERS[k] || k + 1}`, items: [] }; }
+// 2.5.0 (Greg: „usunę A, zostaje B i następny też jest B”): nazwa = pierwsza wolna, nie „liczba dni + 1”.
+function freeName(used, make) { let k = 0, n; do n = make(k++); while (used.includes(n)); return n; }
+function newPlanDay(p) { return { id: uid(), name: freeName(p.days.map((d) => d.name), (k) => `Dzień ${DAY_LETTERS[k] || k + 1}`), items: [] }; }
+const newPlanName = () => freeName(S.plans.map((p) => p.name), (k) => `Plan ${k + 1}`);
+// 2.5.0: kopia dnia — w tym samym planie zaraz pod oryginałem, w innym na końcu.
+function copyDay(p, day, to) {
+  const used = to.days.map((d) => d.name);
+  const name = /^Dzień ([A-Z]|\d+)$/.test(day.name) ? newPlanDay(to).name
+    : used.includes(day.name) ? freeName(used, (k) => `${day.name.slice(0, 36)} ${k + 2}`) : day.name;
+  const c = { id: uid(), name, items: day.items.map((x) => ({ ...x })) };
+  if (to === p) to.days.splice(p.days.indexOf(day) + 1, 0, c); else to.days.push(c);
+  save(); render(); toast(to === p ? `Skopiowano: ${dayName(c)}` : `Skopiowano do „${to.name || 'Plan'}”`);
+}
+
+// 2.5.0 (Greg): wiersz listy przesuwany w lewo → Usuń (jak seria w treningu).
+const swRow = (kind, attrs, row) => `<div class="sw sw-row" data-sw="${kind}" ${attrs}><button class="sw-del" data-a="swDel" tabindex="-1" aria-hidden="true"><span>Usuń</span></button>${row}</div>`;
+function removed(msg, restore) {
+  save(); render();
+  undoFn = () => { restore(); save(); render(); };
+  toast(msg, { a: 'undo', label: 'Cofnij' });
+}
+function dropAt(list, k, msg, after) {
+  if (k < 0 || !list[k]) return;
+  const [gone] = list.splice(k, 1);
+  if (after) after();
+  removed(msg, () => { list.splice(Math.min(k, list.length), 0, gone); if (after) after(); });
+}
+function rowDelete(ds) {
+  const kind = ds.sw;
+  if (kind === 'pitem') {
+    const p = planById(ds.id), day = p && p.days[+ds.k];
+    if (!day || !day.items[+ds.j]) return;
+    const was = day.items.map((x) => ({ ...x }));
+    day.items.splice(+ds.j, 1); normSup(day);
+    removed('Usunięto z planu', () => { day.items = was; });
+  } else if (kind === 'pday') {
+    const p = planById(ds.id);
+    if (!p || !p.days[+ds.k]) return;
+    const [gone] = p.days.splice(+ds.k, 1);
+    removed('Dzień usunięty', () => {
+      if (p.days.some((d) => d.name === gone.name)) gone.name = newPlanDay(p).name; // w międzyczasie ktoś zajął nazwę
+      p.days.splice(Math.min(+ds.k, p.days.length), 0, gone);
+    });
+  } else if (kind === 'food') dropAt(S.food, S.food.findIndex((x) => x.d === ds.d), 'Usunięto jedzenie');
+  else if (kind === 'bw') dropAt(S.body, S.body.findIndex((x) => x.d === ds.d), 'Usunięto pomiar');
+  else if (kind === 'meas') dropAt(S.meas, S.meas.findIndex((x) => x.d === ds.d), 'Usunięto pomiary');
+  else if (kind === 'goal') {
+    const id = ds.id, l = S.goals[id], k = l ? l.findIndex((y) => y.i === ds.gid) : -1;
+    if (k < 0) return;
+    const [gone] = l.splice(k, 1);
+    if (!l.length) delete S.goals[id];
+    removed('Cel usunięty', () => { const now = S.goals[id] || (S.goals[id] = []); now.splice(Math.min(k, now.length), 0, gone); });
+  }
+}
 function planDayItems(w) {
   return w.items.map((it) => {
     const x = { exId: it.exId, n: Math.max(1, it.sets.filter((s) => !s.warm).length) };
@@ -1492,7 +1545,7 @@ function calendarDay(byDay) {
   if (!ws.length) return b + `<div class="card muted cal-none">${IC.moon}Bez treningu</div>`; // v2.0.9: stały księżyc (rysowany animacją był często niewidoczny — zostawało samo „z”, Greg: „jakiś błąd”)
   for (const w of ws) {
     const st = wStats(w), prs = (w.prs || []).length;
-    b += `<div class="list cal-w"><button class="list-row" data-a="openW" data-id="${w.id}"><div class="grow"><div class="t">${esc(wTitle(w))}</div><div class="s">${DF.time.format(w.start)}–${DF.time.format(w.end)} · ${dur(w.end - w.start)} · ${st.sets} ${plural(st.sets, 'seria', 'serie', 'serii')}${prs ? ` · ${IC.trophy} ${prs}` : ''}${w.strava && w.strava.hr ? ` · ♥ ${w.strava.hr}` : ''}</div></div>${CHEV}</button>
+    b += `<div class="list cal-w">${swRow('wk', `data-id="${w.id}"`, `<button class="list-row" data-a="openW" data-id="${w.id}"><div class="grow"><div class="t">${esc(wTitle(w))}</div><div class="s">${DF.time.format(w.start)}–${DF.time.format(w.end)} · ${dur(w.end - w.start)} · ${st.sets} ${plural(st.sets, 'seria', 'serie', 'serii')}${prs ? ` · ${IC.trophy} ${prs}` : ''}${w.strava && w.strava.hr ? ` · ♥ ${w.strava.hr}` : ''}</div></div>${CHEV}</button>`)}
       ${w.note ? `<div class="ex-block small muted">${IC.note} ${esc(w.note)}</div>` : ''}${w.items.map((it, i) => exBlock(w, it, i)).join('')}</div>`;
   }
   return b;
@@ -1518,12 +1571,12 @@ const VIEWS = {
       if (m !== month) { b += `${month ? '</div>' : `<h2 class="cal-all">${head}</h2>`}<div class="section-h">${esc(m)}</div><div class="list cv days">`; month = m; }
       if (r.f) {
         const x = r.f, mt = macroText(x);
-        b += `<button class="list-row" data-a="foodMenu" data-d="${x.d}"><div class="grow"><div class="t">Jedzenie</div><div class="s">${x.d === today ? 'Dziś' : esc(DF.day.format(dayT(x.d)))} · bez treningu</div><div class="s">${IC.food} ${fmt(x.kcal, 0)} kcal${mt ? ` · ${esc(mt)} g` : ''}</div></div>${CHEV}</button>`;
+        b += swRow('food', `data-d="${x.d}"`, `<button class="list-row" data-a="foodMenu" data-d="${x.d}"><div class="grow"><div class="t">Jedzenie</div><div class="s">${x.d === today ? 'Dziś' : esc(DF.day.format(dayT(x.d)))} · bez treningu</div><div class="s">${IC.food} ${fmt(x.kcal, 0)} kcal${mt ? ` · ${esc(mt)} g` : ''}</div></div>${CHEV}</button>`);
         continue;
       }
       const w = r.w;
       const st = wStats(w), prs = (w.prs || []).length, fd = foodDay(isoOf(w.start)); // v1.13.2: kcal z dnia treningu
-      b += `<button class="list-row" data-a="openW" data-id="${w.id}"><div class="grow"><div class="t">${esc(wTitle(w))}</div><div class="s">${esc(DF.day.format(w.start))} · ${dur(w.end - w.start)} · ${st.sets} ${plural(st.sets, 'seria', 'serie', 'serii')}${prs ? ` · ${IC.trophy} ${prs}` : ''}${w.strava && w.strava.hr ? ` · ${IC.heart} ${w.strava.hr}` : ''}</div>${fd && fd.kcal > 0 ? `<div class="s">${IC.food} ${fmt(fd.kcal, 0)} kcal${macroText(fd) ? ` · ${esc(macroText(fd))} g` : ''}</div>` : ''}</div>${CHEV}</button>`;
+      b += swRow('wk', `data-id="${w.id}"`, `<button class="list-row" data-a="openW" data-id="${w.id}"><div class="grow"><div class="t">${esc(wTitle(w))}</div><div class="s">${esc(DF.day.format(w.start))} · ${dur(w.end - w.start)} · ${st.sets} ${plural(st.sets, 'seria', 'serie', 'serii')}${prs ? ` · ${IC.trophy} ${prs}` : ''}${w.strava && w.strava.hr ? ` · ${IC.heart} ${w.strava.hr}` : ''}</div>${fd && fd.kcal > 0 ? `<div class="s">${IC.food} ${fmt(fd.kcal, 0)} kcal${macroText(fd) ? ` · ${esc(macroText(fd))} g` : ''}</div>` : ''}</div>${CHEV}</button>`);
     }
     return { title: 'Historia', large: true, body: b + '</div>' };
   },
@@ -1557,11 +1610,11 @@ const VIEWS = {
     const p = planById(v.id);
     if (!p) return { title: 'Plan', body: '<div class="empty">Nie ma takiego planu.</div>', backLabel: 'Trening' };
     const td = planToday(p); // v1.16
-    let b = `<div class="card"><input class="plan-name" data-f="pname" data-id="${p.id}" value="${esc(p.name)}" placeholder="Nazwa planu" aria-label="Nazwa planu" autocomplete="off" enterkeyhint="done"></div>`;
+    let b = `<div class="card name-card"><input class="plan-name" data-f="pname" data-id="${p.id}" value="${esc(p.name)}" placeholder="Nazwa planu" aria-label="Nazwa planu" autocomplete="off" enterkeyhint="done"><button class="icon-btn" data-a="planRename" aria-label="Zmień nazwę planu">${IC.pen}</button></div>`;
     p.days.forEach((d, k) => {
-      b += `<div class="day-h"><input class="day-name" data-f="dname" data-id="${p.id}" data-k="${k}" value="${esc(d.name)}" placeholder="Dzień" aria-label="Nazwa dnia" autocomplete="off" enterkeyhint="done">${td.d === d && p.days.length > 1 ? `<span class="badge">${td.ok ? 'Na dziś' : 'Następny'}</span>` : ''}<button class="icon-btn" data-a="planDayMenu" data-id="${p.id}" data-k="${k}" aria-label="Opcje dnia">⋯</button></div>`;
+      b += `<div class="day-h"><input class="day-name" data-f="dname" data-id="${p.id}" data-k="${k}" value="${esc(d.name)}" placeholder="Dzień" aria-label="Nazwa dnia" autocomplete="off" enterkeyhint="done">${td.d === d && p.days.length > 1 ? `<span class="badge">${td.ok ? 'Na dziś' : 'Następny'}</span>` : ''}<button class="icon-btn" data-a="planRename" data-k="${k}" aria-label="Zmień nazwę dnia">${IC.pen}</button><button class="icon-btn" data-a="planDayMenu" data-id="${p.id}" data-k="${k}" aria-label="Opcje dnia">⋯</button></div>`;
       if (d.items.length) {
-        b += `<div class="list">${d.items.map((x, j) => `<button class="list-row" data-a="planItemMenu" data-id="${p.id}" data-k="${k}" data-j="${j}"><div class="grow"><div class="t">${esc(exById(x.exId).name)}</div>${x.sup ? `<div class="s">Superseria ${x.sup}</div>` : ''}</div><div class="v">${esc(planItemText(x))}</div></button>`).join('')}</div>`;
+        b += `<div class="list">${d.items.map((x, j) => swRow('pitem', `data-id="${p.id}" data-k="${k}" data-j="${j}"`, `<button class="list-row" data-a="planItemMenu" data-id="${p.id}" data-k="${k}" data-j="${j}"><div class="grow"><div class="t">${esc(exById(x.exId).name)}</div>${x.sup ? `<div class="s">Superseria ${x.sup}</div>` : ''}</div><div class="v">${esc(planItemText(x))}</div></button>`)).join('')}</div>`;
       }
       b += planVoiceHtml(p.id, k); // v1.12.4: dyktowanie ćwiczeń (voice.js)
       b += `<button class="btn btn-tinted" data-a="planAddEx" data-id="${p.id}" data-k="${k}">＋ Dodaj ćwiczenia</button>`;
@@ -1626,7 +1679,7 @@ const VIEWS = {
       b += `<div class="card">${chart(arr.map((x) => ({ t: dayT(x.d), v: x.v })), 'cm', 'Najwięcej', false, null, { neutral: true })}</div>`;
       b += `<div class="section-h">Historia</div><div class="list">${arr.slice().reverse().map((x, i, a) => {
         const p = a[i + 1], df = p ? x.v - p.v : 0;
-        return `<button class="list-row" data-a="measMenu" data-d="${x.d}"><div class="grow">${esc(DF.dayY.format(dayT(x.d)))}</div>${p && Math.abs(df) >= 0.05 ? `<div class="muted small">${df > 0 ? '+' : '−'}${fmt(Math.abs(df), 1)}</div>` : ''}<div class="v">${fmt(x.v, 1)} cm</div></button>`;
+        return swRow('meas', `data-d="${x.d}"`, `<button class="list-row" data-a="measMenu" data-d="${x.d}"><div class="grow">${esc(DF.dayY.format(dayT(x.d)))}</div>${p && Math.abs(df) >= 0.05 ? `<div class="muted small">${df > 0 ? '+' : '−'}${fmt(Math.abs(df), 1)}</div>` : ''}<div class="v">${fmt(x.v, 1)} cm</div></button>`);
       }).join('')}</div>`;
     }
     b += '<button class="btn btn-tinted" data-a="addMeas">＋ Dodaj pomiary</button>';
@@ -1656,7 +1709,7 @@ const VIEWS = {
       b += `<div class="empty-in">${emptyIcon('weight', 'sm')}<p class="muted">Brak pomiarów</p></div>`;
     }
     b += '<button class="btn btn-tinted" data-a="addBody">＋ Dodaj pomiar</button></div>';
-    if (bw.length) b += `<div class="list">${bw.slice(-3).reverse().map((x) => `<button class="list-row" data-a="bodyMenu" data-d="${x.d}"><div class="grow">${esc(DF.dayY.format(dayT(x.d)))}</div><div class="v">${fmt(x.kg, 1)} kg</div></button>`).join('')}</div>`;
+    if (bw.length) b += `<div class="list">${bw.slice(-3).reverse().map((x) => swRow('bw', `data-d="${x.d}"`, `<button class="list-row" data-a="bodyMenu" data-d="${x.d}"><div class="grow">${esc(DF.dayY.format(dayT(x.d)))}</div><div class="v">${fmt(x.kg, 1)} kg</div></button>`)).join('')}</div>`;
 
     b += measSection();
     b += foodSection();
@@ -1836,7 +1889,7 @@ function plansSection() {
     const badge = (d) => (td.d === d && p.days.length > 1 ? ` <span class="badge${td.ok ? '' : ' gray'}">${td.ok ? 'Na dziś' : 'Następny'}</span>` : '');
     const tired = (d) => (td.d === d ? tiredLine(td.tired) : td.seq === d ? tiredLine(td.seqTired) : '');
     b += `<div class="list"><button class="list-row" data-a="openPlan" data-id="${p.id}"><div class="grow"><div class="t">${esc(p.name || 'Plan')}</div></div><div class="v muted">Edytuj</div>${CHEV}</button>`;
-    b += p.days.map((d) => `<div class="list-row"><div class="grow"><div class="t">${esc(dayName(d))}${badge(d)}</div><div class="s">${esc(dayText(d))}</div>${tired(d)}</div>${d.items.length ? `<button class="row-btn" data-a="planStart" data-p="${p.id}" data-d="${d.id}">Start</button>` : ''}</div>`).join('');
+    b += p.days.map((d, k) => swRow('pday', `data-id="${p.id}" data-k="${k}"`, `<div class="list-row"><div class="grow"><div class="t">${esc(dayName(d))}${badge(d)}</div><div class="s">${esc(dayText(d))}</div>${tired(d)}</div>${d.items.length ? `<button class="row-btn" data-a="planStart" data-p="${p.id}" data-d="${d.id}">Start</button>` : ''}</div>`)).join('');
     b += '</div>';
   }
   return b + '<button class="btn btn-tinted" data-a="newPlan">＋ Nowy plan</button>';
@@ -1867,6 +1920,7 @@ function f2In(s, type) {
 const CLOCK = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="9" r="5.6"/><path d="M8 6.2V9l1.8 1.2M6.4 1.6h3.2"/></svg>';
 // v2.0.8: ikony zamiast emoji — jeden kolor, kreska jak w iOS (emoji wyglądały tanio obok reszty interfejsu)
 const IC = {
+  pen: '<svg class="ic ic-pen" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 2.6l2.8 2.8-7.6 7.6-3.4.6.6-3.4zM9.2 4l2.8 2.8"/></svg>',
   food: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.8 1.8v4.3a1.7 1.7 0 0 0 3.4 0V1.8M5.5 1.8v12.4M12 14.2V1.8c-1.7.7-2.6 2.5-2.6 4.8v2.5H12"/></svg>',
   trophy: '<svg class="ic ic-gold" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.7 2h6.6v3.7a3.3 3.3 0 0 1-6.6 0zM4.7 3.3H2.5v.9a2.3 2.3 0 0 0 2.3 2.3M11.3 3.3h2.2v.9a2.3 2.3 0 0 1-2.3 2.3M8 9v2.4M5.5 14h5M6.4 14l.4-2.6h2.4l.4 2.6"/></svg>',
   up: '<svg class="ic ic-acc" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 11.6l4.1-4.1 3 3 5.3-5.6M10.2 4.9h4v4"/></svg>',
@@ -2430,7 +2484,7 @@ const SW_OPEN = 84;
 let swp = null, swOpenEl = null;
 function swClose(sw) {
   if (!sw) return;
-  const row = sw.querySelector('.srow');
+  const row = sw.lastElementChild;
   if (row) { row.style.transition = ''; row.style.transform = ''; }
   sw.classList.remove('open', 'full');
   if (swOpenEl === sw) swOpenEl = null;
@@ -2442,16 +2496,19 @@ function swEatClick() {
   setTimeout(() => document.removeEventListener('click', f, { capture: true }), 400);
 }
 function swDelete(sw) {
-  const i = +sw.dataset.i, j = +sw.dataset.j, row = sw.querySelector('.srow');
+  const ds = { ...sw.dataset }, row = sw.lastElementChild;
+  // Zapisany trening to historia — pytamy, zamiast kasować samym ruchem palca.
+  if (ds.sw === 'wk') { swClose(sw); ask('Tego nie można cofnąć', 'Usuń trening', () => { S.workouts = S.workouts.filter((w) => w.id !== ds.id); recomputeAllPRs(); save(); render(); toast('Trening usunięty'); }); return; }
+  const done = () => (ds.sw ? rowDelete(ds) : delSet(+ds.i, +ds.j));
   if (swOpenEl === sw) swOpenEl = null;
-  if (reduceMotion()) { delSet(i, j); return; }
+  if (reduceMotion()) { done(); return; }
   sw.style.height = sw.offsetHeight + 'px';
   sw.classList.add('gone', 'show');
   row.style.transition = 'transform .22s cubic-bezier(.4,0,1,1)';
   row.style.transform = 'translateX(-100%)';
   for (let n = sw.nextElementSibling; n && (n.classList.contains('pace-line') || n.classList.contains('set-note')); n = n.nextElementSibling) n.classList.add('gone-x');
   setTimeout(() => { sw.style.height = '0px'; }, 140);
-  setTimeout(() => delSet(i, j), 330);
+  setTimeout(done, 330);
 }
 function delSet(i, j) {
   const w = curW(), it = w && w.items[i];
@@ -2471,7 +2528,7 @@ document.addEventListener('pointerdown', (e) => {
   const sw = e.target.closest ? e.target.closest('.sw') : null;
   if (swOpenEl && swOpenEl !== sw) { swClose(swOpenEl); if (!sw) swEatClick(); }
   if (!sw || e.target.closest('.sw-del') || (e.pointerType === 'mouse' && e.button !== 0)) { swp = null; return; }
-  swp = { sw, row: sw.querySelector('.srow'), id: e.pointerId, x: e.clientX, y: e.clientY, base: sw.classList.contains('open') ? -SW_OPEN : 0, on: false, dx: 0, full: false };
+  swp = { sw, row: sw.lastElementChild, id: e.pointerId, x: e.clientX, y: e.clientY, base: sw.classList.contains('open') ? -SW_OPEN : 0, on: false, dx: 0, full: false };
 });
 document.addEventListener('pointermove', (e) => {
   if (!swp || e.pointerId !== swp.id) return;
@@ -3384,7 +3441,7 @@ function foodSection() {
   b += '<button class="btn btn-primary" data-a="foodPaste">Wklej z Fitatu</button></div>';
   const recent = S.food.filter((x) => x.kcal > 0).slice(-7).reverse();
   const today = todayISO();
-  if (recent.length) b += `<div class="list">${recent.map((x) => `<button class="list-row" data-a="foodMenu" data-d="${x.d}"><div class="grow"><div class="t">${x.d === today ? 'Dziś' : esc(DF.day.format(dayT(x.d)))}</div>${macroText(x) ? `<div class="s">${esc(macroText(x))} g</div>` : ''}</div><div class="v">${fmt(x.kcal, 0)} kcal</div></button>`).join('')}</div>`;
+  if (recent.length) b += `<div class="list">${recent.map((x) => swRow('food', `data-d="${x.d}"`, `<button class="list-row" data-a="foodMenu" data-d="${x.d}"><div class="grow"><div class="t">${x.d === today ? 'Dziś' : esc(DF.day.format(dayT(x.d)))}</div>${macroText(x) ? `<div class="s">${esc(macroText(x))} g</div>` : ''}</div><div class="v">${fmt(x.kcal, 0)} kcal</div></button>`)).join('')}</div>`;
   return b;
 }
 
@@ -3795,7 +3852,7 @@ const ACTIONS = {
 
   // ---------- v1.12: plany, ustawienia maszyny, talerze ----------
   newPlan() {
-    const p = { id: uid(), name: `Plan ${S.plans.length + 1}`, days: [] };
+    const p = { id: uid(), name: newPlanName(), days: [] };
     p.days.push(newPlanDay(p));
     S.plans.push(p); save();
     push({ view: 'plan', id: p.id });
@@ -3805,6 +3862,12 @@ const ACTIONS = {
     const p = planById(d.id);
     if (!p) return;
     p.days.push(newPlanDay(p)); save(); render();
+  },
+  planRename(d) { // ołówek przy nazwie: kursor od razu, cała nazwa zaznaczona
+    const el = $(d.k != null ? `#main .day-name[data-k="${d.k}"]` : '#main .plan-name');
+    if (!el) return;
+    el.focus();
+    try { el.setSelectionRange(0, el.value.length); } catch (x) { /* bez zaznaczenia */ }
   },
   planAddEx(d) { openSheet({ type: 'picker', sel: [], q: '', target: { p: d.id, k: +d.k } }); },
   planStart(d, el) {
@@ -3834,7 +3897,10 @@ const ACTIONS = {
     if (day.items.length) acts.push({ label: `Start: ${dayName(day)}`, run: () => ACTIONS.planStart({ p: p.id, d: day.id }) });
     if (k > 0) acts.push({ label: 'Przesuń wyżej', run: () => { [p.days[k - 1], p.days[k]] = [p.days[k], p.days[k - 1]]; redraw(); } });
     if (k < p.days.length - 1) acts.push({ label: 'Przesuń niżej', run: () => { [p.days[k + 1], p.days[k]] = [p.days[k], p.days[k + 1]]; redraw(); } });
-    acts.push({ label: 'Usuń dzień', destructive: true, run: () => { const go = () => { p.days.splice(k, 1); redraw(); }; if (day.items.length) ask(`Usunąć „${dayName(day)}”?`, 'Usuń dzień', go); else go(); } });
+    acts.push({ label: 'Kopiuj dzień', run: () => copyDay(p, day, p) });
+    const others = S.plans.filter((x) => x !== p);
+    if (others.length) acts.push({ label: 'Kopiuj do innego planu', run: () => actionSheet('Kopiuj do planu', others.map((x) => ({ label: x.name || 'Plan', run: () => copyDay(p, day, x) }))) });
+    acts.push({ label: 'Usuń dzień', destructive: true, run: () => rowDelete({ sw: 'pday', id: p.id, k }) });
     actionSheet(dayName(day), acts);
   },
   planItemMenu(d) {
@@ -3860,7 +3926,7 @@ const ACTIONS = {
     if (x.sup) acts.push({ label: 'Rozłącz superserię', run: () => { delete x.sup; redraw(); } });
     if (j > 0) acts.push({ label: 'Przesuń wyżej', run: () => { moveItem(day, j, -1); redraw(); } });
     if (nx) acts.push({ label: 'Przesuń niżej', run: () => { moveItem(day, j, 1); redraw(); } });
-    acts.push({ label: 'Usuń z planu', destructive: true, run: () => { day.items.splice(j, 1); redraw(); } });
+    acts.push({ label: 'Usuń z planu', destructive: true, run: () => rowDelete({ sw: 'pitem', id: p.id, k: d.k, j }) });
     actionSheet(exById(x.exId).name, acts);
   },
   planDel(d) {
@@ -3878,7 +3944,7 @@ const ACTIONS = {
       nav.tab = 'workout'; nav.stacks.workout = [{ view: 'plan', id: p.id }];
       render(true); toast(`Zapisano jako ${day.name}`);
     };
-    const acts = [{ label: 'Nowy plan', run: () => { const p = { id: uid(), name: `Plan ${S.plans.length + 1}`, days: [] }; S.plans.push(p); add(p); } }];
+    const acts = [{ label: 'Nowy plan', run: () => { const p = { id: uid(), name: newPlanName(), days: [] }; S.plans.push(p); add(p); } }];
     for (const p of S.plans) acts.push({ label: `Nowy dzień w „${p.name || 'Plan'}”`, run: () => add(p) });
     actionSheet('Zapisz jako plan', acts);
   },
@@ -4019,7 +4085,7 @@ const ACTIONS = {
   foodMenu(d) {
     actionSheet(DF.dayY.format(dayT(d.d)), [
       { label: 'Popraw', run: () => openFoodForm({ ...foodDay(d.d), edit: true }) },
-      { label: 'Usuń dzień', destructive: true, run: () => { S.food = S.food.filter((x) => x.d !== d.d); save(); render(); } },
+      { label: 'Usuń dzień', destructive: true, run: () => rowDelete({ sw: 'food', d: d.d }) },
     ]);
   },
 
@@ -4033,7 +4099,7 @@ const ACTIONS = {
     save(); closeSheet(); render(); toast('Zapisano pomiar');
   },
   bodyMenu(d) {
-    actionSheet(DF.dayY.format(dayT(d.d)), [{ label: 'Usuń pomiar', destructive: true, run: () => { S.body = S.body.filter((x) => x.d !== d.d); save(); render(); } }]);
+    actionSheet(DF.dayY.format(dayT(d.d)), [{ label: 'Usuń pomiar', destructive: true, run: () => rowDelete({ sw: 'bw', d: d.d }) }]);
   },
 
   addMeas() { openSheet({ type: 'meas' }); },
@@ -4085,7 +4151,7 @@ const ACTIONS = {
   measMenu(d) {
     actionSheet(DF.dayY.format(dayT(d.d)), [
       { label: 'Edytuj pomiary z tego dnia', run: () => openSheet({ type: 'meas', d: d.d }) },
-      { label: 'Usuń pomiary z tego dnia', destructive: true, run: () => ask('Usunąć pomiary z tego dnia?', 'Usuń pomiary', () => { S.meas = S.meas.filter((x) => x.d !== d.d); save(); render(); }) },
+      { label: 'Usuń pomiary z tego dnia', destructive: true, run: () => rowDelete({ sw: 'meas', d: d.d }) },
     ]);
   },
 
@@ -4469,12 +4535,13 @@ document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.targ
 // (wcześniej tylko menu „Przesuń wyżej/niżej” o jeden krok). Po przeniesieniu wszystko jak w treningu: zapis, odświeżenie, superserie liczone od nowa.
 document.addEventListener('touchstart', (e) => {
   if (sheet || e.touches.length !== 1 || !e.target.closest) return;
-  const row = e.target.closest('.list > .list-row[data-a="planItemMenu"]');
-  if (!row) return;
-  const list = row.parentNode, rows = [...list.querySelectorAll(':scope > .list-row[data-a="planItemMenu"]')];
+  const btn = e.target.closest('.list > .sw-row > .list-row[data-a="planItemMenu"]');
+  if (!btn) return;
+  const row = btn.parentNode, list = row.parentNode, rows = [...list.querySelectorAll(':scope > .sw-row')];
   if (rows.length < 2) return;
   const p = planById(row.dataset.id), day = p && p.days[+row.dataset.k];
   if (!day) return;
+  if (swOpenEl) swClose(swOpenEl);
   const from = rows.indexOf(row), x0 = e.touches[0].clientX, y0 = e.touches[0].clientY;
   let on = false, y = y0, startY = y0, s0 = 0, to = from, boxes = [], raf = 0;
   const jump = (top) => window.scrollBy({ top, behavior: 'instant' });
@@ -4496,6 +4563,7 @@ document.addEventListener('touchstart', (e) => {
   const engage = () => {
     if (!row.isConnected) return;
     on = true; haptic();
+    swp = null; // przytrzymany wiersz przenosimy, już go nie przesuwamy w bok
     const a = document.activeElement; if (a && a.blur) a.blur();
     boxes = rows.map((r) => { const b = r.getBoundingClientRect(); return { top: b.top + window.scrollY, h: b.height }; });
     list.classList.add('reordering-rows'); row.classList.add('lifted-row');
@@ -4529,7 +4597,7 @@ document.addEventListener('touchstart', (e) => {
     }, reduceMotion() ? 0 : 190);
   });
 }, { passive: true });
-document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.list > .list-row[data-a="planItemMenu"]')) e.preventDefault(); });
+document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.list > .sw-row > .list-row[data-a="planItemMenu"]')) e.preventDefault(); });
 
 // ---------- Zdarzenia ----------
 // 2.4.0 (Greg): belka przewijania tylko OBOK długiej listy (nie obok kalendarza, wykresu, wyszukiwarki). Systemowa jest ukryta (app.css).
