@@ -2,8 +2,8 @@
 // Po każdej zmianie plików aplikacji podbij VERSION (tu i w sw.js).
 'use strict';
 
-const VERSION = '2.3.0';
-const BUILD = 13; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const VERSION = '2.4.0';
+const BUILD = 6; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -124,17 +124,33 @@ const CHEV = '<svg class="chev" viewBox="0 0 8 13" aria-hidden="true"><path d="M
 
 // ---------- Dane ----------
 function blank() { return { format: 1, workouts: [], custom: [], body: [], meas: [], food: [], rest: {}, plans: [], setup: {}, bars: {}, dbn: {}, goals: {}, weekGoal: 3, sc: {}, active: null, lastBackup: null }; }
+// 2.4.0: nieczytelnego zapisu nie wolno nadpisać pustym — odkładam go pod osobny klucz i proponuję zapis do pliku.
+let brokenRaw = null;
 function load() {
+  let raw = null;
   try {
-    const s = JSON.parse(localStorage.getItem(STORE_KEY));
+    raw = localStorage.getItem(STORE_KEY);
+    const s = JSON.parse(raw);
     if (s && s.format === 1) {
       const o = Object.assign(blank(), s);
       o.custom = migrateGroups(o.custom); o.rest = cleanRest(o.rest); o.meas = cleanMeas(o.meas); o.food = cleanFood(o.food);
       o.plans = cleanPlans(o.plans); o.setup = cleanSetup(o.setup); o.bars = cleanBars(o.bars); o.dbn = cleanDbn(o.dbn); o.goals = cleanGoals(o.goals); o.weekGoal = cleanWeekGoal(o.weekGoal); o.sc = cleanSc(o.sc);
       return o;
     }
-  } catch (e) { /* uszkodzone dane — start od zera, kopia ratuje */ }
+  } catch (e) { /* uszkodzone dane — obsługa niżej */ }
+  if (raw) {
+    brokenRaw = raw;
+    try { localStorage.setItem(STORE_KEY + '.broken', raw); } catch (e) { /* brak miejsca */ }
+  }
   return blank();
+}
+function offerBroken() {
+  if (!brokenRaw) return;
+  ask('Nie udało się odczytać danych.\nZapisz je do pliku, potem przywróć ostatnią kopię (Profil)', 'Zapisz do pliku', () => {
+    const file = new File([brokenRaw], `greg-gym-uszkodzone-${todayISO()}.json`, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file] }).catch(() => {});
+    else { const url = URL.createObjectURL(file), a = document.createElement('a'); a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); }
+  }, false);
 }
 const cleanWeekGoal = (v) => Math.min(7, Math.max(1, Math.round(+v) || 3)); // v2.0.1: cel tygodnia 1–7 dni z treningiem
 // v1.12: plany — dni (A, B, C…), w dniu ćwiczenia: liczba serii `n` i opcjonalny zakres powtórzeń `lo`–`hi`.
@@ -261,7 +277,14 @@ function migrateGroups(list) {
   return (Array.isArray(list) ? list : []).map((e) => (e && old[e.group] ? { ...e, group: old[e.group] } : e));
 }
 let S = load();
+// 2.4.0: kiedy ostatnio coś się zmieniło w trwającym treningu — trening zostawiony otwarty nie trwa 20 godzin.
+const itemsSig = () => (S.active ? JSON.stringify(S.active.items) : null);
+let actSig = itemsSig();
+const STALE_MS = 2 * 3600e3;
 function save() {
+  const sig = itemsSig();
+  if (sig !== null && actSig !== null && sig !== actSig) S.active.last = Date.now();
+  actSig = sig;
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
   catch (e) { toast('Błąd zapisu danych — zrób kopię'); }
 }
@@ -324,6 +347,8 @@ function setLong(s, type) {
 // Szacowany 1RM — wzór Epleya, dla serii do 12 powtórzeń.
 const e1rm = (w, r) => (w > 0 && r > 0 && r <= 12 ? (r === 1 ? w : w * (1 + r / 30)) : null);
 const wPos = (s) => (s.w > 0 ? s.w : null);
+// 2.4.0 (Greg: „szacunkowy 1RM nie może być rekordem”): liczę go tylko na wykres, cele i regenerację — nie ma go w REC ani PRK.
+const bestE1rm = (exId) => S.workouts.reduce((a, w) => w.items.reduce((b, x) => (x.exId !== exId ? b : x.sets.reduce((c, s) => (s.warm || !setValid(s, 'wr') ? c : Math.max(c, e1rm(s.w, s.r) || 0)), b)), a), 0) || null;
 // v2.0.10: masa ciała z dociążeniem (pas, kamizelka) — szac. 1RM samego dociążenia: Epley z (waga ciała + dociążenie) minus waga ciała.
 // Dzięki temu „12 powt. bez obciążenia” i „+10 kg × 8” są na jednej skali. Waga ciała z dnia treningu (Profil → Waga); bez wagi — brak.
 function bwE1rm(s, t) {
@@ -334,8 +359,8 @@ function bwE1rm(s, t) {
   return v == null ? null : v - bw;
 }
 const REC = {
-  wr: [['e1rm', 'Szac. 1RM', (s) => e1rm(s.w, s.r), 'kg'], ['maxw', 'Max ciężar', wPos, 'kg'], ['setvol', 'Najlepsza seria', (s) => (s.w > 0 ? s.w * s.r : null), 'set'], ['maxr', 'Najwięcej powt.', (s) => s.r, 'set']],
-  bw: [['e1rm', 'Szac. 1RM', bwE1rm, 'kgp', 'opt'], ['maxr', 'Najwięcej powt.', (s) => s.r, 'reps'], ['maxw', 'Max dociążenie', wPos, 'kg', 'opt']],
+  wr: [['maxw', 'Max ciężar', wPos, 'kg'], ['setvol', 'Najlepsza seria', (s) => (s.w > 0 ? s.w * s.r : null), 'set'], ['maxr', 'Najwięcej powt.', (s) => s.r, 'set']],
+  bw: [['maxr', 'Najwięcej powt.', (s) => s.r, 'reps'], ['maxw', 'Max dociążenie', wPos, 'kg', 'opt']],
   time: [['maxt', 'Najdłużej', (s) => s.t, 'time'], ['maxw', 'Max ciężar', wPos, 'kg', 'opt']], // v2.0.22: deska bez ciężaru — bez pustego kafelka „—”
   dist: [['maxd', 'Najdalej', (s) => s.d, 'm'], ['maxw', 'Max ciężar', wPos, 'kg', 'opt']],
   // Bieg: 5. pole — 'lo' = mniej znaczy lepiej (czas, tempo), 'opt' = kafelek tylko, gdy jest wynik.
@@ -352,10 +377,10 @@ const REC = {
 function bestKm(s, m) { return s.d >= m && s.t > 0 ? s.t * (m / s.d) : null; }
 const isLo = (def) => !!(def && def[4] && def[4].includes('lo'));
 const better = (def, v, old) => (isLo(def) ? v < old - 1e-9 : v > old + 1e-9);
-const PRK = { wr: ['e1rm', 'maxw'], bw: ['maxr', 'maxw'], time: ['maxt'], dist: ['maxd'], run: ['maxd', 'pace', 'b5k', 'b10k'], swim: ['maxd', 'pace', 's400', 's1k'] };
+const PRK = { wr: ['maxw'], bw: ['maxr', 'maxw'], time: ['maxt'], dist: ['maxd'], run: ['maxd', 'pace', 'b5k', 'b10k'], swim: ['maxd', 'pace', 's400', 's1k'] };
 const CHART = {
-  wr: [['e1rm', 'Szac. 1RM', (s) => e1rm(s.w, s.r), 'max', 'kg'], ['maxw', 'Max ciężar', wPos, 'max', 'kg'], ['vol', 'Objętość', (s) => (s.w || 0) * s.r, 'sum', 'kg']],
-  bw: [['e1rm', 'Szac. 1RM', bwE1rm, 'max', 'kgp'], ['maxr', 'Powtórzenia', (s) => s.r, 'max', 'reps'], ['maxw', 'Dociążenie', wPos, 'max', 'kg']], // v2.0.10
+  wr: [['maxw', 'Max ciężar', wPos, 'max', 'kg'], ['vol', 'Objętość', (s) => (s.w || 0) * s.r, 'sum', 'kg'], ['e1rm', 'Szac. 1RM', (s) => e1rm(s.w, s.r), 'max', 'kg']],
+  bw: [['maxr', 'Powtórzenia', (s) => s.r, 'max', 'reps'], ['maxw', 'Dociążenie', wPos, 'max', 'kg'], ['e1rm', 'Szac. 1RM', bwE1rm, 'max', 'kgp']], // v2.0.10
   time: [['maxt', 'Najdłużej', (s) => s.t, 'max', 'time']],
   dist: [['maxd', 'Najdalej', (s) => s.d, 'max', 'm']],
   run: [['pace', 'Tempo', (s) => (s.d >= 400 ? paceOf(s) : null), 'min', 'pace'], ['maxd', 'Najdalej', (s) => s.d || null, 'max', 'dist'],
@@ -399,12 +424,41 @@ function records(exId, type, before = Infinity, excludeId = null) {
   }
   return out;
 }
-function isSetPR(s, type, prior) {
-  if (s.warm || !setValid(s, type)) return false;
-  return PRK[type].some((k) => {
-    const def = REC[type].find((x) => x[0] === k), v = def[2](s);
-    return prior[k] && v != null && better(def, v, prior[k].v);
-  });
+// 2.4.0 (Greg: „puchar tylko dla największego wyniku”). Ćwiczenia na powtórzenia: rekord = seria, której żadna inna
+// (z historii ani z tego treningu) nie dorównuje JEDNOCZEŚNIE ciężarem i liczbą powtórzeń — 100 × 4 i 200 × 1 to dwa rekordy,
+// 120 × 1 i 150 × 1 po drodze już nie. Czas, dystans, bieg, pływanie: tylko najlepsza seria treningu.
+const BYREPS = { wr: 1, bw: 1 };
+const kgOf = (s) => s.w || 0;
+const covers = (a, b) => kgOf(a) >= kgOf(b) && a.r >= b.r;
+const working = (s, type) => !s.warm && setValid(s, type) && (type !== 'wr' || s.w > 0);
+const exSets = (w, exId) => w.items.filter((x) => x.exId === exId).flatMap((x) => x.sets);
+function pastSets(exId, type, before, excludeId) {
+  const out = [];
+  for (const w of S.workouts) {
+    if (w.id === excludeId || w.start >= before) continue;
+    for (const s of exSets(w, exId)) if (working(s, type)) out.push(s);
+  }
+  return out;
+}
+function prSets(sets, type, past) {
+  const out = new Set();
+  if (!past.length) return out; // pierwszy raz — to jeszcze nie rekord
+  const now = sets.filter((s) => working(s, type));
+  if (BYREPS[type]) {
+    now.forEach((s, i) => { if (!past.some((p) => covers(p, s)) && !now.some((o, k) => k !== i && covers(o, s) && (k < i || !covers(s, o)))) out.add(s); });
+    return out;
+  }
+  const prior = accRec({}, past, type), cur = accRec({}, now, type);
+  for (const k of PRK[type]) if (prior[k] && cur[k] && better(REC[type].find((x) => x[0] === k), cur[k].v, prior[k].v)) out.add(cur[k].s);
+  return out;
+}
+// Puchary w otwartym treningu: liczą się tylko serie z ✓ (w edycji zapisanego treningu — wszystkie).
+function workoutPRs(w, exId, type, active) {
+  return prSets(exSets(w, exId).filter((s) => !active || s.done), type, pastSets(exId, type, w.start, w.id));
+}
+function markPRs(w, exId, type, active) {
+  const set = workoutPRs(w, exId, type, active);
+  w.items.forEach((x, i) => { if (x.exId === exId) x.sets.forEach((s, j) => { const row = document.querySelector(`.srow[data-i="${i}"][data-j="${j}"]`); if (row) row.classList.toggle('is-pr', set.has(s)); }); });
 }
 function computePRs(w) {
   const out = [], seen = new Set();
@@ -416,12 +470,24 @@ function computePRs(w) {
     if (!Object.keys(prior).length) continue; // pierwszy raz — to jeszcze nie rekord
     const cur = {};
     for (const it2 of w.items) if (it2.exId === it.exId) accRec(cur, it2.sets, type, w.start);
-    for (const k of PRK[type]) if (cur[k] && prior[k] && better(REC[type].find((x) => x[0] === k), cur[k].v, prior[k].v)) out.push({ exId: it.exId, k, v: cur[k].v, old: prior[k].v });
+    const head = new Set();
+    for (const k of PRK[type]) if (cur[k] && prior[k] && better(REC[type].find((x) => x[0] === k), cur[k].v, prior[k].v)) { out.push({ exId: it.exId, k, v: cur[k].v, old: prior[k].v }); head.add(cur[k].s); }
+    if (!BYREPS[type]) continue;
+    const past = pastSets(it.exId, type, w.start, w.id); // 2.4.0: rekordy „na N powtórzeń” — te same serie, które dostały puchar
+    for (const s of prSets(exSets(w, it.exId), type, past)) {
+      if (head.has(s)) continue;
+      const old = past.reduce((a, p) => (p.r >= s.r && (a == null || kgOf(p) > a) ? kgOf(p) : a), null);
+      out.push({ exId: it.exId, k: 'rep:' + s.r, v: kgOf(s), old });
+    }
   }
   return out;
 }
 const recomputeAllPRs = () => { for (const w of S.workouts) w.prs = computePRs(w); };
 function prLabel(p) {
+  if (String(p.k).startsWith('rep:')) {
+    const e2 = exById(p.exId), kg = (x) => (e2.type !== 'bw' ? `${fmt(x, 2)} kg` : x ? `${x > 0 ? '+' : ''}${fmt(x, 2)} kg` : 'bez obciążenia');
+    return { name: e2.name, what: `Na ${p.k.slice(4)} powt.`, v: kg(p.v), old: p.old == null ? '' : kg(p.old) };
+  }
   const e = exById(p.exId), d = REC[e.type].find((x) => x[0] === p.k) || Object.values(REC).flat().find((x) => x[0] === p.k); // v2.1.2: nigdy surowy klucz („maxw”) na ekranie
   const unit = d ? (d[3] === 'set' ? 'reps' : d[3]) : 'kg';
   return { name: e.name, what: d ? d[1] : 'Rekord', v: fmtVal(p.v, unit), old: fmtVal(p.old, unit) };
@@ -618,6 +684,37 @@ function goalMet(e, g, s) {
     case 'run': case 'swim': { const v = goalMetric(e, g).fn(s); return v != null && v <= g.t + 1e-9; }
   }
   return false;
+}
+// 2.4.0 (Greg): cel osiągnięty świętuję od razu po ✓ — raz na trening (w.cheered), tylko za pierwszym razem w historii.
+function cheerGoals(w, delay) {
+  if (!w || w !== S.active) return false;
+  const hit = allGoals().filter(({ e, g }) => !(w.cheered || []).includes(e.id + ':' + g.i)
+    && w.items.some((it) => it.exId === e.id && it.sets.some((s) => s.done && goalMet(e, g, s))) && !goalDoneW(e, g));
+  if (!hit.length) return false;
+  w.cheered = [...(w.cheered || []), ...hit.map(({ e, g }) => e.id + ':' + g.i)];
+  save();
+  setTimeout(() => showCheer(hit), delay);
+  return true;
+}
+function showCheer(hit) {
+  const old = document.querySelector('.cheer'); if (old) old.remove();
+  const el = document.createElement('button');
+  el.type = 'button'; el.className = 'cheer';
+  el.innerHTML = `<span class="cheer-card" role="status">
+    <svg class="cheer-ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="50"/><circle class="run" cx="60" cy="60" r="50" pathLength="1" transform="rotate(-90 60 60)"/><path class="ok" d="M38 61l15 15 30-32" pathLength="1"/></svg>
+    <span class="cheer-t">Cel osiągnięty</span>
+    ${hit.map(({ e, g }) => `<span class="cheer-s"><b>${esc(goalLabel(e, g))}</b>${esc(e.name)}</span>`).join('')}
+  </span>`;
+  document.body.appendChild(el);
+  const close = () => { if (el.classList.contains('out')) return; el.classList.add('out'); setTimeout(() => el.remove(), 260); };
+  el.addEventListener('click', close);
+  setTimeout(close, 5000);
+  setTimeout(() => burst(() => {
+    const ring = el.isConnected && !el.classList.contains('out') && el.querySelector('.cheer-ring');
+    if (!ring) return null;
+    const r = ring.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, { n: 72, speed: 9, from: 62, life: 800 }), 700);
 }
 function goalDoneW(e, g) { // pierwszy trening z osiągniętym celem (S.workouts: najnowsze pierwsze)
   let hit = null;
@@ -1332,9 +1429,9 @@ const VIEWS = {
       if (rest.some((d) => !(d[4] && d[4].includes('opt')) || rec[d[0]])) b += `<div class="section-h">Rekordy</div><div class="kv">${rest.filter((d) => !(d[4] && d[4].includes('opt')) || rec[d[0]]).map(([k, label, , unit]) => `<div class="tile"><div class="k">${label}</div><div class="v">${rec[k] ? esc(fmtVal(rec[k].v, unit, rec[k].s, type)) : '—'}</div><div class="d">${rec[k] ? esc(DF.dayY.format(rec[k].t)) : '&nbsp;'}</div></div>`).join('')}</div>`; // v2.2.0: bez rekordu z góry
       const defs = CHART[type].filter((d) => d[4] !== 'kgp' || S.body.length), m = defs.find((d) => d[0] === ui.metric[e.id]) || defs[0]; // v2.0.10: 1RM z dociążeniem tylko z wagą ciała
       const seg = defs.length > 1 ? `<div class="seg" role="tablist">${defs.map((d) => `<button class="${d === m ? 'on' : ''}" role="tab" aria-selected="${d === m}" data-a="metric" data-id="${e.id}" data-k="${d[0]}">${d[1]}</button>`).join('')}</div>` : '';
-      const gts = goals.map((g) => ({ gm: goalMetric(e, g), g })).filter(({ gm, g }) => gm.k === m[0] && !goalDoneW(e, g)).map(({ gm }) => ({ v: gm.target, lo: gm.lo })), // 2.3.0: z kilku celów jeden — najbliższy
+      const gts = goals.map((g) => ({ gm: goalMetric(e, g), g })).filter(({ gm, g }) => (gm.k === m[0] || (type === 'wr' && m[0] === 'maxw')) && !goalDoneW(e, g)).map(({ gm, g }) => ({ v: type === 'wr' && m[0] === 'maxw' ? g.w : gm.target, lo: gm.lo })), // 2.3.0: z kilku celów jeden — najbliższy
         gLine = gts.length ? (gts[0].lo ? Math.max(...gts.map((x) => x.v)) : Math.min(...gts.map((x) => x.v))) : null;
-      b += `<div class="section-h">Postęp</div><div class="card">${seg}${chart(series(e.id, m), m[4], 'Najlepiej', m[3] === 'min', gLine)}</div>`;
+      b += `<div class="section-h">Postęp</div><div class="card">${seg}${chart(series(e.id, m), m[4], 'Najlepiej', m[3] === 'min', gLine, { neutral: m[0] === 'e1rm' })}</div>`;
       b += `<div class="section-h">Historia</div><div class="list">${hist.slice(0, 30).map(({ w, sets }) => `<button class="list-row" data-a="openW" data-id="${w.id}"><div class="grow"><div class="t">${esc(DF.day.format(w.start))}</div><div class="sets-ro">${setsText(sets, type)}</div></div>${CHEV}</button>`).join('')}</div>`;
     }
     if (e.custom) b += `<button class="btn btn-gray" data-a="editEx" data-id="${e.id}">Edytuj ćwiczenie</button><button class="btn btn-danger" data-a="delEx" data-id="${e.id}">Usuń ćwiczenie</button>`;
@@ -1581,7 +1678,12 @@ function weekPRs(ws) {
       if (o) o.v = p.v; else m.set(k, { ...p });
     }
   }
-  const out = [...m.values()].filter((p) => exById(p.exId) && REC[exById(p.exId).type].some((x) => x[0] === p.k)).map((p) => ({ ...prLabel(p), exId: p.exId, imp: improveText(exById(p.exId).type, p.k, p.v, p.old) }));
+  const beaten = (p) => { // 2.4.0: ta sama zasada co przy seriach — liczy się tylko niepobity wynik
+    if (!String(p.k).startsWith('rep:')) return false;
+    const r = +p.k.slice(4), type = exById(p.exId).type;
+    return ws.some((w) => exSets(w, p.exId).some((s) => working(s, type) && kgOf(s) >= p.v && s.r >= r && (kgOf(s) > p.v || s.r > r)));
+  };
+  const out = [...m.values()].filter((p) => exById(p.exId) && !beaten(p) && (String(p.k).startsWith('rep:') || REC[exById(p.exId).type].some((x) => x[0] === p.k))).map((p) => ({ ...prLabel(p), exId: p.exId, imp: String(p.k).startsWith('rep:') ? (p.old != null && p.v > p.old ? `+${fmt(p.v - p.old, 2)} kg` : '') : improveText(exById(p.exId).type, p.k, p.v, p.old) }));
   const g = new Map();
   for (const p of out) { if (!g.has(p.exId)) g.set(p.exId, { id: p.exId, name: p.name, items: [] }); g.get(p.exId).items.push(p); }
   return [...g.values()];
@@ -1590,7 +1692,7 @@ function weekPRSection(ws) {
   const gs = weekPRs(ws);
   if (!gs.length) return '';
   const n = gs.reduce((a, x) => a + x.items.length, 0);
-  return `<div class="section-h">Rekordy w tym tygodniu · ${n}</div><div class="list wpr-list">${gs.map((x, i) => `<button class="list-row wpr" data-a="openEx" data-id="${esc(x.id)}" style="--k:${i}"><span class="wpr-ic" aria-hidden="true">${IC.trophy}</span><div class="grow"><div class="t">${esc(x.name)}</div>${x.items.map((p) => `<div class="s">${esc(p.what)}: ${esc(p.v)}${p.imp ? ` <b class="wpr-up">${esc(p.imp)}</b>` : ` (było ${esc(p.old)})`}</div>`).join('')}</div>${CHEV}</button>`).join('')}</div>`;
+  return `<div class="section-h">Rekordy w tym tygodniu · ${n}</div><div class="list wpr-list">${gs.map((x, i) => `<button class="list-row wpr" data-a="openEx" data-id="${esc(x.id)}" style="--k:${i}"><span class="wpr-ic" aria-hidden="true">${IC.trophy}</span><div class="grow"><div class="t">${esc(x.name)}</div>${x.items.map((p) => `<div class="s">${esc(p.what)}: ${esc(p.v)}${p.imp ? ` <b class="wpr-up">${esc(p.imp)}</b>` : p.old ? ` (było ${esc(p.old)})` : ''}</div>`).join('')}</div>${CHEV}</button>`).join('')}</div>`;
 }
 // v2.2.0: mini-wykres (linia + pole) z punktów {v}; lo = mniej lepiej (oś odwrócona).
 function spark(pts, lo, cls = '') {
@@ -1649,18 +1751,18 @@ function hapTaps() {
 function itemCard(w, it, i, mode = 'active') {
   const e = exById(it.exId), T = TYPES[e.type], run = RUNLIKE[e.type], rir = !!T.rir;
   const prev = prevSets(it.exId, w);
-  const prior = records(it.exId, e.type, w.start, w.id);
+  const trophies = workoutPRs(w, it.exId, e.type, mode === 'active');
   const firstSup = it.sup && !(w.items[i - 1] && w.items[i - 1].sup === it.sup);
   let n = 0;
   const rows = it.sets.map((s, j) => {
     const lab = s.warm ? 'R' : String(++n);
     const p = prevMatch(prev, it.sets, j);
     const ph = p || (j > 0 ? it.sets[j - 1] : null);
-    const cls = ['srow', s.done ? 'done' : '', s.warm ? 'warm' : '', isSetPR(s, e.type, prior) ? 'is-pr' : ''].join(' ');
+    const cls = ['srow', s.done ? 'done' : '', s.warm ? 'warm' : '', trophies.has(s) ? 'is-pr' : ''].join(' ');
     const d = `data-i="${i}" data-j="${j}"`;
     return `<div class="sw" ${d}><button class="sw-del" data-a="swDel" ${d} tabindex="-1" aria-hidden="true"><span>Usuń</span></button><div class="${cls}" ${d}>
       <button class="setno" data-a="setMenu" ${d} aria-label="Seria ${lab}${s.warm ? ', rozgrzewkowa' : ''} — opcje">${lab}</button>
-      <span class="prev">${!p ? '—' : run ? [p.d > 0 ? fmtDist(p.d) : '', p.t > 0 ? fmtTime(p.t) : ''].filter(Boolean).map(esc).join('<br>') : esc(setShort(p, e.type))}</span>
+      <span class="prev">${!p ? '—' : run ? [p.d > 0 ? fmtDist(p.d) : '', p.t > 0 ? fmtTime(p.t) : ''].filter(Boolean).map(esc).join('<br>') : esc(setShort(p, e.type)).split(' · ').join('<br>')}</span>
       ${run ? (e.type === 'swim' ? `<input class="sin" data-f="sm" ${d} inputmode="decimal" autocomplete="off" value="${s.d != null ? s.d : ''}" placeholder="${ph && ph.d != null ? ph.d : ''}" aria-label="Dystans w metrach, seria ${lab}">`
       : `<input class="sin" data-f="km" ${d} inputmode="decimal" autocomplete="off" value="${kmIn(s.d)}" placeholder="${ph && ph.d != null ? esc(kmIn(ph.d)) : ''}" aria-label="Dystans w km, seria ${lab}">`)
     : `<input class="sin" data-f="w" ${d} inputmode="decimal" autocomplete="off" value="${fmtIn(s.w)}" placeholder="${ph && ph.w != null ? esc(fmtIn(ph.w)) : ''}" aria-label="${T.cols[0]}, seria ${lab}">`}
@@ -1772,11 +1874,54 @@ function closeSheet() {
   if (window.visualViewport && visualViewport.offsetTop > 0) setTimeout(() => window.scrollTo(window.scrollX, window.scrollY), 60);
 }
 let shownSheet = null, sheetCloseT = 0;
+// 2.4.0: ekran pod oknem cofa się jak karta (k: 1 = cofnięty, 0 = normalny); bez argumentu „płynnie” = pod palcem.
+let behindT = 0;
+function behind(on) {
+  const h = document.documentElement, els = [$('#nav'), $('#main')];
+  clearTimeout(behindT);
+  if (on && reduceMotion()) return;
+  if (on) {
+    if (!h.classList.contains('behind')) {
+      const st = $('#sa-probe') ? $('#sa-probe').offsetHeight : 0; // wysokość paska stanu
+      els.forEach((el) => { const r = el.getBoundingClientRect(); el.style.transformOrigin = `50% ${st - r.top}px`; });
+      h.style.setProperty('--st', st + 'px');
+      h.classList.add('behind');
+    }
+    els.forEach((el) => { el.style.transition = 'scale .36s var(--ease-drawer)'; el.style.scale = '0.93'; });
+  } else if (h.classList.contains('behind')) {
+    els.forEach((el) => { el.style.transition = 'scale .3s var(--ease-drawer)'; el.style.scale = '1'; });
+    behindT = setTimeout(() => { h.classList.remove('behind'); els.forEach((el) => { el.style.transition = el.style.scale = el.style.transformOrigin = ''; }); }, 320);
+  }
+}
+function behindSet(k) {
+  if (!document.documentElement.classList.contains('behind')) return;
+  [$('#nav'), $('#main')].forEach((el) => { el.style.transition = 'none'; el.style.scale = (1 - 0.07 * Math.max(0, Math.min(1, k))).toFixed(4); });
+}
+// Menu z „⋯” i numeru serii wyrasta z przycisku (pytania i pozostałe menu — z dołu, jak dotąd).
+let menuAt = null;
+document.addEventListener('click', (e) => {
+  if (!e.target.closest) return;
+  if (e.target.closest('#sheet-root')) { if (!e.target.closest('.actions')) menuAt = null; return; }
+  const b = e.target.closest('[data-a="itemMenu"], [data-a="planDayMenu"], [data-a="setMenu"]');
+  menuAt = b ? b.getBoundingClientRect() : null;
+}, true);
+function popPlace(ov) {
+  const box = ov.firstElementChild, o = ov.getBoundingClientRect(), r = menuAt, probe = $('#sa-probe');
+  const top = (probe ? probe.offsetHeight : 0) + 8, bottom = o.height - 24, W = Math.min(260, o.width - 24);
+  box.style.width = W + 'px';
+  const left = Math.max(12, Math.min(o.width - W - 12, r.left + r.width / 2 > o.width / 2 ? r.right - o.left - W : r.left - o.left));
+  const h = box.scrollHeight, below = bottom - (r.bottom - o.top) - 6, above = r.top - o.top - top - 6;
+  const down = h <= below || below >= above, max = Math.max(120, down ? below : above), hh = Math.min(h, max);
+  box.style.maxHeight = max + 'px';
+  box.style.left = left + 'px';
+  box.style.top = (down ? r.bottom - o.top + 6 : r.top - o.top - 6 - hh) + 'px';
+  box.style.transformOrigin = `${r.left + r.width / 2 - o.left - left}px ${down ? 0 : hh}px`;
+}
 function renderSheet() {
   const root = $('#sheet-root'), ov = root.firstElementChild;
   clearTimeout(sheetCloseT);
   if (!sheet) {
-    shownSheet = null; document.body.style.overflow = ''; setInert(false);
+    shownSheet = null; document.body.style.overflow = ''; setInert(false); behind(false);
     if (ov && !ov.classList.contains('closing')) { ov.classList.add('closing'); sheetCloseT = setTimeout(() => { if (!sheet) root.innerHTML = ''; }, 240); }
     else if (!ov) root.innerHTML = '';
     return;
@@ -1785,10 +1930,13 @@ function renderSheet() {
   // To samo okno rysowane ponownie (przełącznik, zmiana pola) → bez ponownego wjazdu i z zachowanym przewinięciem.
   const again = shownSheet === sheet && ov && !ov.classList.contains('closing');
   const ob = again ? $('.sheet-body', ov) : null, top = ob ? ob.scrollTop : 0, prev = again ? segState(ov) : null;
-  root.innerHTML = `<div class="overlay ${again ? 'still' : 'fresh'}">${SHEETS[sheet.type]()}</div>`;
+  const pop = sheet.type === 'actions' && !!menuAt;
+  root.innerHTML = `<div class="overlay ${again ? 'still' : 'fresh'}${pop ? ' pop' : ''}">${SHEETS[sheet.type]()}</div>`;
   shownSheet = sheet;
   const nv = root.firstElementChild;
   segApply(nv, prev);
+  if (pop) popPlace(nv);
+  else if (sheet.type !== 'actions') behind(true); // pytanie nad oknem nie zmienia tego, co pod spodem
   if (top) { const nb = $('.sheet-body', nv); if (nb) nb.scrollTop = top; }
   if (!again) sheetIn(nv);
   fitKeyboard(); // 2.2.3: klawiatura już otwarta (przerysowanie, kolejne okno) → od razu nad nią
@@ -1796,7 +1944,7 @@ function renderSheet() {
 // v2.0: strona pod oknem niedostępna dla VoiceOvera i dotyku
 function setInert(on) { for (const id of ['nav', 'main', 'tabbar', 'rest']) { const e = document.getElementById(id); if (e) e.inert = on; } }
 // v2.0: pytanie w stylu aplikacji (menu akcji) zamiast systemowego okienka z adresem strony
-function ask(title, label, run, destructive = true, hap = false) { actionSheet(title, [{ label, destructive, run, hap }]); }
+function ask(title, label, run, destructive = true, hap = false) { menuAt = null; actionSheet(title, [{ label, destructive, run, hap }]); }
 
 // ---------- v2.0: ruch ----------
 const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -1826,7 +1974,7 @@ function sheetIn(ov) {
   if (ov.querySelector('.summary-hero') && !reduceMotion()) ov.querySelectorAll('.tile .v').forEach(countUp);
   if (ov.querySelector('.summary-hero.party')) setTimeout(() => { // v2.0.2: iskry razem z ikoną pucharu/celu
     const h = ov.isConnected && $('.summary-hero', ov);
-    if (h) { const r = h.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2, 64, 1.25); }
+    if (h) burst(() => { if (!h.isConnected) return null; const r = h.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, { n: 60, speed: 8, from: 36, life: 650 });
   }, 640);
 }
 // Liczby w kafelkach odliczają od zera (raz, przy wejściu na ekran).
@@ -1999,47 +2147,69 @@ const emptyIcon = (k, cls = '') => `<svg class="empty-ic ${cls}" viewBox="0 0 56
 const emptyState = (k, title, extra = '') => `<div class="empty">${emptyIcon(k)}${title ? `<h3>${title}</h3>` : ''}${extra}</div>`;
 const emptyChart = () => `<div class="empty-chart">${emptyIcon('chart', 'sm')}<p class="muted small">Za mało danych</p></div>`;
 
-// ---------- v2.0.2: iskry przy rekordzie (bez bibliotek; raz na serię) ----------
+// ---------- v2.0.2: iskry przy rekordzie (bez bibliotek) ----------
+// 2.4.0 (Greg: „iskry mają bić z pucharka, a nie wisieć w miejscu”): krótkie smugi tryskają z punktu, który w KAŻDEJ
+// klatce biorę z elementu (przewijanie, klawiatura, przerysowanie — iskry idą za pucharem). Płótno mierzę tym samym
+// pomiarem co puchar, więc przesunięta warstwa iPhone'a niczego nie rozjeżdża.
 const BURST_C = ['#D4FF3B', '#B5F23D', '#30D158', '#FFD60A', '#FFFFFF'];
-const burstDone = new Set();
-function burst(x, y, n = 34, power = 1) {
+function burst(anchor, o = {}) {
   if (reduceMotion()) return;
-  const c = document.createElement('canvas'), dpr = Math.min(2, window.devicePixelRatio || 1), W = window.innerWidth, H = window.innerHeight;
-  c.className = 'burst'; c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.setAttribute('aria-hidden', 'true');
+  const { n = 34, speed = 5, from = 8, life = 520, spread = 320 } = o;
+  const c = document.createElement('canvas'), dpr = Math.min(2, window.devicePixelRatio || 1);
+  c.className = 'burst'; c.setAttribute('aria-hidden', 'true');
   document.body.appendChild(c);
+  const box = c.getBoundingClientRect(), W = box.width || window.innerWidth, H = box.height || window.innerHeight;
+  c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
   const g = c.getContext('2d');
-  if (!g) { c.remove(); return; }
-  g.scale(dpr, dpr);
-  const ps = Array.from({ length: n }, () => {
-    const a = Math.random() * Math.PI * 2, v = (1.6 + Math.random() * 3.6) * power;
-    return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2 * power, r: 1.8 + Math.random() * 2.4, c: BURST_C[(Math.random() * BURST_C.length) | 0], sq: Math.random() < 0.5, a: Math.random() * 6, va: (Math.random() - 0.5) * 0.35 };
+  let ox = 0, oy = 0;
+  const aim = () => {
+    const p = anchor();
+    if (!p) return false;
+    const r = c.getBoundingClientRect();
+    ox = p.x - r.left; oy = p.y - r.top;
+    return true;
+  };
+  if (!g || !aim()) { c.remove(); return; }
+  g.scale(dpr, dpr); g.lineCap = 'round';
+  const ps = Array.from({ length: n }, (_, i) => {
+    const a = Math.random() * Math.PI * 2, v = speed * (0.55 + Math.random() * 0.75);
+    return { born: (i / n) * spread, x: Math.cos(a) * from, y: Math.sin(a) * from, vx: Math.cos(a) * v, vy: Math.sin(a) * v, w: 1.5 + Math.random() * 1.6, c: BURST_C[(Math.random() * BURST_C.length) | 0] };
   });
-  const t0 = performance.now(), D = 1150;
+  const t0 = performance.now(), end = spread + life;
   let last = t0;
   const step = (now) => {
-    const k = (now - t0) / D, dt = Math.min(3, (now - last) / 16.7); // ta sama prędkość przy 60 i 120 Hz
+    const t = now - t0, dt = Math.min(3, (now - last) / 16.7); // ta sama prędkość przy 60 i 120 Hz
     last = now;
     g.clearRect(0, 0, W, H);
-    if (k >= 1) { c.remove(); return; }
-    g.globalAlpha = Math.max(0, 1 - k * k);
+    if (t >= end || !aim()) { c.remove(); return; }
+    // błysk w samym pucharze, dopóki lecą z niego iskry
+    const glow = Math.max(0, 1 - t / (spread + 160));
+    if (glow) {
+      const gr = g.createRadialGradient(ox, oy, 0, ox, oy, from * 2.2);
+      gr.addColorStop(0, `rgba(255, 244, 170, ${0.85 * glow})`); gr.addColorStop(1, 'rgba(255, 214, 10, 0)');
+      g.globalAlpha = 1; g.fillStyle = gr; g.beginPath(); g.arc(ox, oy, from * 2.2, 0, 6.3); g.fill();
+    }
     for (const p of ps) {
-      p.vy += 0.15 * dt; p.vx *= Math.pow(0.985, dt); p.vy *= Math.pow(0.985, dt);
-      p.x += p.vx * dt; p.y += p.vy * dt; p.a += p.va * dt;
-      g.fillStyle = p.c; g.save(); g.translate(p.x, p.y); g.rotate(p.a);
-      if (p.sq) g.fillRect(-p.r, -p.r * 0.4, p.r * 2, p.r * 0.8); else { g.beginPath(); g.arc(0, 0, p.r * 0.7, 0, 6.3); g.fill(); }
-      g.restore();
+      const age = t - p.born;
+      if (age < 0 || age > life) continue;
+      p.vx *= Math.pow(0.9, dt); p.vy = p.vy * Math.pow(0.9, dt) + 0.05 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      const k = age / life;
+      g.globalAlpha = 1 - k * k; g.strokeStyle = p.c; g.lineWidth = p.w;
+      g.beginPath(); g.moveTo(ox + p.x, oy + p.y); g.lineTo(ox + p.x - p.vx * 2.6, oy + p.y - p.vy * 2.6); g.stroke();
     }
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
-function prBurst(row, key) {
-  if (burstDone.has(key)) return;
-  burstDone.add(key);
-  const b = row.querySelector('.setno');
-  if (!b) return;
-  const r = b.getBoundingClientRect();
-  burst(r.right - 2, r.top + 2, 26, 0.8);
+// Puchar przy serii to ::after na numerze (prawy górny róg) — celuję w jego środek.
+function prBurst(i, j) {
+  burst(() => {
+    const b = document.querySelector(`.srow[data-i="${i}"][data-j="${j}"] .setno`);
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return { x: r.right, y: r.top + 2 };
+  }, { n: 30, speed: 5, from: 8 });
 }
 
 // ---------- v2.0.2: przesuń serię w lewo → Usuń (jak w Poczcie; z Cofnij) ----------
@@ -2328,7 +2498,7 @@ const SHEETS = {
     <div class="kv"><div class="tile"><div class="k">Serie robocze</div><div class="v">${st.sets}</div></div><div class="tile"><div class="k">${st.vol ? 'Objętość' : st.km ? 'Dystans' : 'Ćwiczenia'}</div><div class="v">${st.vol ? fmt(st.vol, 0) + ' kg' : st.km ? fmt(st.km, 2) + ' km' : w.items.length}</div></div></div>
     ${foodLine(isoOf(w.start))}
     ${goals.length ? `<div class="section-h" style="margin-left:4px">Cel osiągnięty</div><div class="list rec">${goals.map(([e, g]) => `<div class="list-row"><div class="grow"><div class="t">${esc(e.name)}</div><div class="s">${esc(goalLabel(e, g))}</div></div></div>`).join('')}</div>` : ''}
-    ${prs.length ? `<div class="section-h" style="margin-left:4px">Nowe rekordy</div><div class="list rec">${prGroups(prs).map((g) => `<div class="list-row"><div class="grow"><div class="t">${esc(g.name)}</div>${g.items.map((p) => `<div class="s">${esc(p.what)}: ${esc(p.v)} (było ${esc(p.old)})</div>`).join('')}</div></div>`).join('')}</div>` : ''}
+    ${prs.length ? `<div class="section-h" style="margin-left:4px">Nowe rekordy</div><div class="list rec">${prGroups(prs).map((g) => `<div class="list-row"><div class="grow"><div class="t">${esc(g.name)}</div>${g.items.map((p) => `<div class="s">${esc(p.what)}: ${esc(p.v)}${p.old ? ` (było ${esc(p.old)})` : ''}</div>`).join('')}</div></div>`).join('')}</div>` : ''}
     <button class="btn btn-primary" data-a="closeSheet">Gotowe</button>
     ${backed ? '<p class="center small muted backed">✓ Kopia zapisana</p>' : '<button class="btn btn-tinted" data-a="quickBackup">Zrób kopię</button>'}</div></div>`;
   },
@@ -3202,16 +3372,28 @@ const ACTIONS = {
       if (src && setValid(src, type)) { for (const f of fieldsOf(type)) if (s[f] == null || (f !== 'w' && !(s[f] > 0))) s[f] = src[f] ?? null; }
       else { toast('Wpisz wynik serii'); return; }
     }
+    // 2.4.0: klawiatura otwarta → chowam ją i puszczam animację chwilę później, inaczej ginie pod zjeżdżającą klawiaturą
+    const field = document.activeElement, typing = !!(field && field.matches && field.matches('input.sin, input.set-note, textarea'));
+    if (typing) field.blur();
+    const wait = typing ? 300 : 0;
     s.done = !s.done;
     persist(); render();
     if (s.done) {
-      pulse(document.querySelector(`.check[data-i="${d.i}"][data-j="${d.j}"]`), 'pop-once'); haptic(); // v2.0
+      const cheered = cur().view !== 'edit' && cheerGoals(w, wait + 350); // 2.4.0
+      const chk = document.querySelector(`.check[data-i="${d.i}"][data-j="${d.j}"]`);
+      if (chk) chk.style.animationDelay = wait + 'ms';
+      pulse(chk, 'pop-once'); haptic(); // v2.0
       // v2.2.0 (Greg): seria zalewa się zielenią od lewej, numer na chwilę zamienia się w ✓; ostatnia seria → karta błyska
       const row = document.querySelector(`.srow[data-i="${d.i}"][data-j="${d.j}"]`);
       if (row && !reduceMotion()) {
+        row.style.animationDelay = `${wait}ms, ${wait}ms`;
         row.classList.add('wave');
+        if (row.classList.contains('is-pr')) { // rekord: puchar wskakuje i lecą iskry — w chwili ✓
+          row.classList.add('pr-new');
+          if (!cheered) setTimeout(() => prBurst(d.i, d.j), wait + 180);
+        }
         const no = row.querySelector('.setno');
-        if (no) { const lab = no.textContent; no.innerHTML = '<span class="sn-ok">✓</span>'; setTimeout(() => { if (no.isConnected) { no.textContent = lab; no.classList.add('sn-back'); } }, 650); }
+        if (no) { const lab = no.textContent; no.innerHTML = '<span class="sn-ok">✓</span>'; no.firstChild.style.animationDelay = wait + 'ms'; setTimeout(() => { if (no.isConnected) { no.textContent = lab; no.classList.add('sn-back'); } }, 750 + wait); }
         if (it.sets.every((x) => x.done || x.warm)) { const card = row.closest('.excard'); if (card) pulse(card, 'flash'); }
       }
     }
@@ -3276,12 +3458,14 @@ const ACTIONS = {
   finish() {
     const w = S.active;
     if (!w) return;
-    const { w: done, dropped } = cleanWorkout({ ...w, end: Date.now() });
+    const stale = !!w.last && Date.now() - w.last > STALE_MS; // 2.4.0
+    const { w: done, dropped } = cleanWorkout({ ...w, end: stale ? Math.max(w.last, w.start + 60e3) : Date.now() });
     if (!done.items.length) {
       ask('Brak wpisanych serii', 'Odrzuć trening', () => { S.active = null; save(); stopRest(); render(true); });
       return;
     }
-    const msg = dropped ? `Zakończyć trening?\n${dropped} ${plural(dropped, 'seria zostanie pominięta', 'serie zostaną pominięte', 'serii zostanie pominiętych')}` : 'Zakończyć trening?';
+    const notes = [dropped ? `${dropped} ${plural(dropped, 'seria zostanie pominięta', 'serie zostaną pominięte', 'serii zostanie pominiętych')}` : '', stale ? `Czas do ostatniej zmiany: ${DF.time.format(done.end)}` : ''].filter(Boolean);
+    const msg = ['Zakończyć trening?', ...notes].join('\n');
     ask(msg, 'Zakończ trening', () => {
       if (S.active !== w) return;
       done.prs = computePRs(done);
@@ -3759,50 +3943,85 @@ function touchTrack(move, end) {
 // Gdy w oknie coś wpisano albo zaznaczono — okno tylko się ugina i wraca (nic nie ginie przez przypadek).
 const sheetDirty = () => !!sheet && (!!sheet.dirty || sheet.type === 'strava' || sheet.type === 'foodform' || (sheet.type === 'picker' && !!sheet.sel && sheet.sel.length > 0));
 document.addEventListener('input', (e) => { if (sheet && e.target.type !== 'search' && e.target.closest && e.target.closest('#sheet-root')) sheet.dirty = true; });
+// 2.4.0: sprężyna (tłumienie i czas reakcji jak w iOS) — startuje z prędkością palca (px/s) i da się ją przerwać.
+function springRun(from, to, v0, step, done, o = {}) {
+  const z = o.damping || 1, w = (2 * Math.PI) / (o.response || 0.34), x0 = from - to;
+  const wd = z < 1 ? w * Math.sqrt(1 - z * z) : 0, B = z < 1 ? (v0 + z * w * x0) / wd : v0 + w * x0;
+  const at = (t) => to + Math.exp(-z * w * t) * (z < 1 ? x0 * Math.cos(wd * t) + B * Math.sin(wd * t) : x0 + B * t);
+  let raf = 0, timer = 0, t0 = 0, prev = from, live = true;
+  const h = { value: from, stop() { live = false; cancelAnimationFrame(raf); clearTimeout(timer); } };
+  const end = () => { if (!live) return; h.stop(); h.value = to; step(to); if (done) done(); };
+  if (reduceMotion()) { end(); return h; }
+  const tick = (now) => {
+    if (!t0) t0 = now;
+    const t = (now - t0) / 1000, x = at(t);
+    if (t > 0.05 && ((Math.abs(x - to) < (o.rest || 0.5) && Math.abs(x - prev) < 1) || t > 0.9)) { end(); return; }
+    prev = x; h.value = x; step(x);
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  timer = setTimeout(end, 1200); // zapas, gdy klatki stoją (aplikacja w tle)
+  return h;
+}
+// Prędkość palca z ostatnich ~90 ms; palec zatrzymany przed puszczeniem = 0.
+function speedMeter() {
+  const q = [];
+  return {
+    add(t, x) { q.push([t, x]); while (q.length > 2 && t - q[0][0] > 90) q.shift(); },
+    get(t) { const a = q[0], b = q[q.length - 1]; return !a || b[0] === a[0] || t - b[0] > 90 ? 0 : ((b[1] - a[1]) / (b[0] - a[0])) * 1000; },
+  };
+}
+let sheetFly = null; // { sh, spring } — okno w ruchu po puszczeniu
 document.addEventListener('touchstart', (e) => {
   if (!sheet || e.touches.length !== 1 || !e.target.closest) return;
   const sh = e.target.closest('#sheet-root .sheet');
-  if (!sh || e.target.closest('textarea')) return;
+  if (!sh || e.target.closest('textarea') || sh.parentNode.classList.contains('pop')) return;
   const head = e.target.closest('.grabber, .sheet-head');
   const sc = e.target.closest('.sheet-body') || sh;
-  if (!head && sc.scrollTop > 0) return;
-  const ov = sh.parentNode, x0 = e.touches[0].clientX, y0 = e.touches[0].clientY;
-  let on = false, y = 0, lastY = y0, lastT = e.timeStamp, v = 0, past = false;
+  const caught = sheetFly && sheetFly.sh === sh ? sheetFly.spring.value : null; // złapane w locie
+  if (caught === null && !head && sc.scrollTop > 0) return;
+  if (caught !== null) { sheetFly.spring.stop(); sheetFly = null; }
+  const ov = sh.parentNode, x0 = e.touches[0].clientX, y0 = e.touches[0].clientY, meter = speedMeter();
+  let on = caught !== null, base = caught || 0, y = base, past = false;
+  const place = (v) => {
+    const k = Math.max(0, 1 - v / sh.offsetHeight);
+    sh.style.transform = `translateY(${v}px)`;
+    ov.style.background = `rgba(0, 0, 0, ${(0.55 * Math.min(1, k)).toFixed(3)})`;
+    behindSet(k);
+  };
   const stop = touchTrack((ev) => {
     const p = ev.touches[0], dx = p.clientX - x0, dy = p.clientY - y0;
     // w dół od razu blokuję przewijanie — inaczej iPhone przejmie ruch, zanim go rozpoznam
-    if (dy > 0 && dy >= Math.abs(dx) && ev.cancelable && (head || sc.scrollTop <= 0)) ev.preventDefault();
+    if (ev.cancelable && (caught !== null || (dy > 0 && dy >= Math.abs(dx) && (head || sc.scrollTop <= 0)))) ev.preventDefault();
     if (!on) {
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
       if (dy <= 0 || dy < Math.abs(dx) * 1.2 || (!head && sc.scrollTop > 0)) { stop(); return; }
       on = true;
       sh.style.animation = 'none';
-      sh.style.transition = 'none';
     }
-    v = (p.clientY - lastY) / Math.max(1, ev.timeStamp - lastT);
-    lastY = p.clientY; lastT = ev.timeStamp;
+    meter.add(ev.timeStamp, p.clientY);
     const dirty = sheetDirty();
-    y = Math.max(0, dy) * (dirty ? 0.16 : 1);
-    sh.style.transform = `translateY(${y}px)`;
-    ov.style.background = `rgba(0, 0, 0, ${(0.55 * Math.max(0, 1 - y / sh.offsetHeight)).toFixed(3)})`;
+    y = Math.max(0, base + dy * (dirty ? 0.16 : 1));
+    place(y);
     const now = !dirty && y > Math.min(140, sh.offsetHeight * 0.35);
     if (now !== past) { past = now; if (now) haptic(); }
   }, (ev) => {
     if (!on) return;
-    swEatClick();
-    const close = ev.type !== 'touchcancel' && !sheetDirty() && (past || (v > 0.6 && y > 30));
-    const reset = () => {
-      sh.style.transition = 'transform .28s var(--ease-drawer)';
-      sh.style.transform = '';
-      ov.style.background = '';
-      setTimeout(() => { sh.style.transition = ''; }, 300);
+    if (caught === null || Math.abs(y - base) > 4) swEatClick();
+    const v = meter.get(ev.timeStamp), limit = Math.min(140, sh.offsetHeight * 0.35);
+    // decyduje miejsce, w którym okno by się zatrzymało z tym pędem; ruch w górę = zostaje
+    const close = ev.type !== 'touchcancel' && !sheetDirty() && v > -120 && y + v * 0.15 > limit;
+    const back = () => {
+      sheetFly = { sh, spring: springRun(y, 0, v, place, () => { sheetFly = null; sh.style.transform = ''; ov.style.background = ''; behindSet(1); }, { damping: Math.abs(v) > 500 ? 0.82 : 1 }) };
     };
-    if (!close) { reset(); return; }
-    if (sh.querySelector('.sheet-head [data-a="exformCancel"]')) { reset(); ACTIONS.exformCancel(); return; } // wraca do listy ćwiczeń
-    ov.classList.add('dragged'); // bez drugiej animacji zjazdu
-    sh.style.transition = 'transform .22s var(--ease-drawer)';
-    sh.style.transform = 'translateY(105%)';
-    closeSheet();
+    if (!close) { back(); return; }
+    if (sh.querySelector('.sheet-head [data-a="exformCancel"]')) { back(); ACTIONS.exformCancel(); return; } // wraca do listy ćwiczeń
+    sheetFly = { sh, spring: springRun(y, sh.offsetHeight + 40, Math.max(v, 0), place, () => {
+      sheetFly = null;
+      if (!sh.isConnected) return;
+      ov.classList.add('dragged'); // bez drugiej animacji zjazdu
+      closeSheet();
+    }, { rest: 8 }) };
   });
 }, { passive: true });
 
@@ -3834,19 +4053,24 @@ function backUnder() {
   if (canvas) Body3D.redraw();
   return u;
 }
+let backFly = null; // ekran w ruchu po puszczeniu — można go złapać z powrotem
 document.addEventListener('touchstart', (e) => {
-  if (sheet || e.touches.length !== 1 || e.touches[0].clientX > 28 || !$('#nav [data-a="back"]') || $('.back-under')) return;
-  const x0 = e.touches[0].clientX, y0 = e.touches[0].clientY, head = $('#nav'), main = $('#main');
-  let on = false, dx = 0, lastX = x0, lastT = e.timeStamp, v = 0, under = null, past = false;
-  const place = (k) => {
+  if (sheet || e.touches.length !== 1) return;
+  const caught = backFly;
+  if (!caught && (e.touches[0].clientX > 28 || !$('#nav [data-a="back"]') || $('.back-under'))) return;
+  if (caught) { caught.spring.stop(); backFly = null; }
+  const x0 = e.touches[0].clientX, y0 = e.touches[0].clientY, head = $('#nav'), main = $('#main'), meter = speedMeter();
+  const base = caught ? caught.spring.value : 0;
+  let on = !!caught, x = base, under = caught ? caught.under : null, past = base > 0.35 * innerWidth;
+  const place = (px) => {
+    const k = Math.max(0, Math.min(1, px / innerWidth));
     main.style.transform = head.style.transform = `translateX(${k * innerWidth}px)`;
     under.firstElementChild.style.transform = `translateX(${(k - 1) * 0.3 * innerWidth}px)`;
     under.style.setProperty('--dim', (0.5 * (1 - k)).toFixed(3));
   };
   const stop = touchTrack((ev) => {
-    const p = ev.touches[0], dy = p.clientY - y0;
-    dx = p.clientX - x0;
-    if (dx > 0 && dx >= Math.abs(dy) && ev.cancelable) ev.preventDefault();
+    const p = ev.touches[0], dx = p.clientX - x0, dy = p.clientY - y0;
+    if (ev.cancelable && (caught || (dx > 0 && dx >= Math.abs(dy)))) ev.preventDefault();
     if (!on) {
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
       if (dx <= 0 || Math.abs(dy) > dx) { stop(); return; }
@@ -3854,26 +4078,25 @@ document.addEventListener('touchstart', (e) => {
       under = backUnder();
       document.documentElement.classList.add('swiping-back');
     }
-    v = (p.clientX - lastX) / Math.max(1, ev.timeStamp - lastT);
-    lastX = p.clientX; lastT = ev.timeStamp;
-    const k = Math.max(0, Math.min(1, dx / innerWidth));
-    place(k);
-    const now = k > 0.35;
+    meter.add(ev.timeStamp, p.clientX);
+    x = Math.max(0, Math.min(innerWidth, base + dx));
+    place(x);
+    const now = x > 0.35 * innerWidth;
     if (now !== past) { past = now; if (now) haptic(); }
   }, (ev) => {
     if (!on) return;
     swEatClick();
-    const go = ev.type !== 'touchcancel' && (past || (v > 0.45 && dx > 40));
-    const T = reduceMotion() ? 0 : 240;
-    [main, head, under.firstElementChild].forEach((el) => { el.style.transition = `transform ${T}ms var(--ease-drawer)`; });
-    place(go ? 1 : 0);
-    setTimeout(() => {
-      [main, head].forEach((el) => { el.style.transition = ''; el.style.transform = ''; });
+    const v = meter.get(ev.timeStamp);
+    const go = ev.type !== 'touchcancel' && v > -120 && x + v * 0.15 > 0.35 * innerWidth;
+    const done = () => {
+      backFly = null;
+      [main, head].forEach((el) => { el.style.transform = ''; });
       document.documentElement.classList.remove('swiping-back');
       if (go) back('swipe');
       under.remove();
       if (!go && typeof Body3D !== 'undefined') Body3D.redraw();
-    }, T);
+    };
+    backFly = { under, spring: springRun(x, go ? innerWidth : 0, v, place, done, { rest: 2 }) };
   });
 }, { passive: true });
 
@@ -3885,6 +4108,7 @@ document.addEventListener('touchstart', (e) => {
   const card = h.parentNode, main = $('#main'), cards = [...main.querySelectorAll('.excard')];
   if (cards.length < 2 || !curW()) return;
   const x0 = e.touches[0].clientX, y0 = e.touches[0].clientY, from = cards.indexOf(card);
+  const meter = speedMeter();
   let on = false, y = y0, to = from, startY = y0, s0 = 0, boxes = [], gap = 12, raf = 0;
   const jump = (top) => window.scrollBy({ top, behavior: 'instant' });
   const apply = () => {
@@ -3935,6 +4159,7 @@ document.addEventListener('touchstart', (e) => {
   const stop = touchTrack((ev) => {
     const p = ev.touches[0];
     y = p.clientY;
+    meter.add(ev.timeStamp, y);
     if (!on) { if (Math.abs(p.clientX - x0) > 8 || Math.abs(p.clientY - y0) > 8) { clearTimeout(hold); stop(); } return; }
     if (ev.cancelable) ev.preventDefault();
     apply();
@@ -3951,9 +4176,9 @@ document.addEventListener('touchstart', (e) => {
       const step = boxes[from].h + gap, m = k > from && k <= to ? -step : k < from && k >= to ? step : 0;
       c.style.transform = m ? `translateY(${m}px)` : '';
     });
-    card.style.transition = 'transform .18s var(--ease-drawer)';
-    card.style.transform = `translateY(${dest}px)`;
-    setTimeout(() => {
+    const cur = new DOMMatrix(getComputedStyle(card).transform).m42;
+    card.style.transition = 'none';
+    springRun(cur, dest, ev.type === 'touchcancel' ? 0 : meter.get(ev.timeStamp), (py) => { card.style.transform = `translateY(${py}px)`; }, () => {
       if (!card.isConnected) return;
       const at = card.getBoundingClientRect().top, w = curW();
       if (w && to !== from) {
@@ -3968,7 +4193,7 @@ document.addEventListener('touchstart', (e) => {
       if (nc) jump(nc.getBoundingClientRect().top - at);
       $('#main').classList.add('expanding');
       setTimeout(() => $('#main').classList.remove('expanding'), 360);
-    }, reduceMotion() ? 0 : 190);
+    }, { damping: 0.85, response: 0.3 });
   });
 }, { passive: true });
 document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.excard > header')) e.preventDefault(); });
@@ -4087,11 +4312,7 @@ document.addEventListener('input', (ev) => {
   if (f === 'r' && s.r != null) s.r = Math.round(s.r);
   persist();
   const type = itemType(it), row = el.closest('.srow');
-  if (row) {
-    const pr = isSetPR(s, type, records(it.exId, type, w.start, w.id));
-    if (pr && !row.classList.contains('is-pr')) { row.classList.add('pr-new'); prBurst(row, `${w.id}|${el.dataset.i}|${el.dataset.j}`); } // v2.0.2: iskry raz na serię
-    row.classList.toggle('is-pr', pr);
-  }
+  if (row) markPRs(w, it.exId, type, cur().view !== 'edit');
   const nx = row && (row.parentElement.classList.contains('sw') ? row.parentElement : row).nextElementSibling;
   if (nx && RUNLIKE[type] && nx.classList.contains('pace-line')) nx.textContent = paceText(s, type);
 });
@@ -4148,4 +4369,4 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 // Start po wczytaniu wszystkich skryptów (body.js i voice.js dokładają widoki i akcje).
 // v2.1.2: rekordy przeliczane przy starcie — zapisane bywały sprzed zmiany rodzaju ćwiczenia (np. „maxw” przy Bieżni).
-document.addEventListener('DOMContentLoaded', () => { sortW(); try { recomputeAllPRs(); } catch (e) {} render(); if (S.active && S.active.rest) restRun(); splashEnd(); });
+document.addEventListener('DOMContentLoaded', () => { sortW(); try { recomputeAllPRs(); } catch (e) {} render(); if (S.active && S.active.rest) restRun(); splashEnd(); offerBroken(); });

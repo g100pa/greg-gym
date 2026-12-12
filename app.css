@@ -117,7 +117,7 @@ h1, h2, h3, p { margin: 0; }
 .list-row + .list-row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: .5px solid var(--separator); }
 .list-row .grow { flex: 1; min-width: 0; }
 .list-row .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* v1.15.1: do 2 linii — „ławce płaskiej / skośnej” nie mogą wyglądać tak samo */
-.list-row .s { font-size: 15px; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list-row .s { font-size: 15px; color: var(--label-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* 2.4.0: ustawienia maszyny i opisy do 2 linii, nie „…” */
 .list-row .v { color: var(--label-2); font-size: 15px; white-space: nowrap; }
 .chev { width: 8px; height: 13px; flex: none; stroke: var(--label-3); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .check-mark { color: var(--accent); font-weight: 700; width: 22px; text-align: center; flex: none; }
@@ -156,7 +156,7 @@ h1, h2, h3, p { margin: 0; }
 .setno { position: relative; height: 34px; border-radius: 8px; background: var(--fill); font-weight: 600; font-size: 15px; font-family: var(--font-round); }
 .srow.warm .setno { color: var(--orange); }
 .srow.is-pr .setno::after { content: "🏆"; position: absolute; top: -7px; right: -7px; font-size: 13px; }
-.prev { font-size: 14px; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.prev { font-size: 13px; line-height: 1.2; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .sin { width: 100%; height: 36px; border: 0; border-radius: 8px; background: var(--fill); text-align: center; font-size: 17px; font-weight: 600; outline: none; padding: 0 4px; font-variant-numeric: tabular-nums; }
 .sin:focus { box-shadow: 0 0 0 2px var(--accent) inset; }
 .sin::placeholder { color: var(--label-3); font-weight: 400; }
@@ -380,6 +380,7 @@ a.sc-get { color: inherit; text-decoration: none; -webkit-touch-callout: none; }
 .ex-hint { display: flex; gap: 6px; font-size: 14px; line-height: 1.35; color: var(--label-2); margin: 0 0 6px; }
 /* v1.8 bieg: szersza kolumna czasu (1:05:00), tempo pod serią */
 .sets.run .srow { grid-template-columns: 40px 1fr 62px 80px 44px; }
+.sets.run .sin { padding: 0 1px; } /* 2.4.0: „21,097” mieści się w polu km */
 .sets.run .prev { white-space: normal; font-size: 13px; line-height: 1.2; } /* dystans nad czasem — mieści się w wąskiej kolumnie */
 .pace-line { margin: -1px 4px 3px 50px; font-size: 13px; color: var(--label-2); font-variant-numeric: tabular-nums; }
 .pace-line:empty { display: none; }
@@ -491,7 +492,6 @@ button.ex-hint:active { opacity: .6; }
 @keyframes pop { from { transform: scale(.4); opacity: 0; } }
 @keyframes rise { from { transform: translateY(14px); opacity: 0; } }
 /* Seria zrobiona, nowy rekord */
-.srow.is-pr .setno::after { animation: pop .45s var(--ease-spring) both; }
 .pop-once { animation: pop .4s var(--ease-spring); }
 /* Pasek przerwy wjeżdża od dołu */
 .rest.in { animation: rest-in .38s var(--ease-drawer); }
@@ -671,7 +671,8 @@ html.launch #splash.out { animation: sp-out .32s var(--ease-out) forwards; point
 
 /* ---------- v2.2.0: wygląd i animacje (wybór Grega) ---------- */
 /* 1. Seria ✓ falą — zieleń wchodzi od lewej; kolor warstwy = kolor zrobionej serii, więc po animacji nic nie skacze */
-.sw .srow.wave { transition: none; background-color: var(--bg-elevated); background-image: linear-gradient(#1F3526, #1F3526); background-repeat: no-repeat; animation: srow-wave .3s var(--ease-out) both; }
+.sw .srow.wave { transition: none; background-color: var(--bg-elevated); background-image: linear-gradient(#1F3526, #1F3526); background-repeat: no-repeat; animation: srow-wave .45s var(--ease-out) both, srow-glow .9s var(--ease-out) both; }
+@keyframes srow-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(181, 242, 61, 0); } 35% { box-shadow: 0 0 0 2px rgba(181, 242, 61, .9), 0 0 18px rgba(181, 242, 61, .4); } }
 @keyframes srow-wave { from { background-size: 0% 100%; } to { background-size: 100% 100%; } }
 .sn-ok { display: inline-block; color: var(--green, #30D158); animation: pop .35s var(--ease-spring) both; }
 .setno.sn-back { animation: fade-in .25s ease-out both; }
@@ -790,3 +791,38 @@ html.swiping-back #nav { background: var(--bg); -webkit-backdrop-filter: none; b
 .list.reordering-rows > .list-row { transition: transform .2s var(--ease-drawer); -webkit-user-select: none; user-select: none; }
 .list.reordering-rows > .list-row.lifted-row { position: relative; z-index: 5; transition: none; background: #2C2C2F; box-shadow: 0 10px 28px rgba(0, 0, 0, .7); border-radius: 12px; }
 .list.reordering-rows { overflow: visible; }
+
+/* ---------- 2.4.0: karta pod oknem, menu z przycisku ---------- */
+html.behind #nav, html.behind #main { background: #232326; }
+html.behind #nav { -webkit-backdrop-filter: none; backdrop-filter: none; border-bottom-color: transparent; clip-path: inset(var(--st, 0px) 0 0 0 round 14px 14px 0 0); }
+html.behind #main { box-shadow: 0 100vh 0 #232326; } /* krótka strona — karta sięga do dołu */
+.sheet:not(.actions) { box-shadow: 0 60px 0 var(--bg-elevated); } /* sprężyna może lekko przelecieć w górę — bez szpary pod oknem */
+#sheet-root .overlay.pop { background: rgba(0, 0, 0, .2); display: block; padding: 0; }
+.overlay.pop .sheet.actions { position: absolute; padding: 0; overflow-y: auto; border-radius: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, .6); animation: menu-in .26s var(--ease-spring); }
+.overlay.pop .actions .grp { margin: 0; background: rgba(48, 48, 51, .98); }
+.overlay.pop .actions .grp:has(.cancel) { display: none; }
+.overlay.pop .actions .grp button { min-height: 46px; font-size: 17px; text-align: left; padding: 0 16px; color: var(--label); }
+.overlay.pop .actions .grp button.destructive { color: var(--red); }
+.overlay.pop.closing .sheet.actions { animation: menu-out .16s var(--ease-out) forwards; }
+@keyframes menu-in { from { opacity: 0; transform: scale(.3); } }
+@keyframes menu-out { to { opacity: 0; transform: scale(.6); } }
+@media (prefers-reduced-motion: reduce) { @keyframes menu-in { from { opacity: 0; } } @keyframes menu-out { to { opacity: 0; } } }
+
+/* 2.4.0: świętowanie celu — karta na całym ekranie, stuknięcie zamyka */
+.cheer { position: fixed; inset: 0; z-index: 80; width: 100%; height: 100%; margin: 0; padding: 24px; border: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .82); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); color: var(--label); font: inherit; text-align: center; animation: fade .24s var(--ease-out); }
+.cheer.out { opacity: 0; pointer-events: none; transition: opacity .24s var(--ease-out); animation: none; }
+.cheer-card { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; max-width: 320px; animation: cheer-in .5s var(--ease-spring) both; }
+.cheer-ring { width: 136px; height: 136px; margin-bottom: 10px; overflow: visible; fill: none; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
+.cheer-ring .track { stroke: rgba(181, 242, 61, .18); }
+.cheer-ring .run, .cheer-ring .ok { stroke: var(--accent); stroke-dasharray: 1; }
+.cheer-ring .run { animation: cheer-draw .7s var(--ease-out) .1s both; }
+.cheer-ring .ok { animation: cheer-draw .35s var(--ease-out) .65s both; }
+.cheer-t { font-size: 28px; font-weight: 700; }
+.cheer-s { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; font-size: 15px; color: var(--label-2); }
+.cheer-s b { font-size: 22px; color: var(--accent); font-variant-numeric: tabular-nums; }
+@keyframes cheer-in { from { transform: scale(.82); opacity: 0; } }
+@keyframes cheer-draw { from { stroke-dashoffset: 1; opacity: 0; } 2% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes cheer-in { from { opacity: 0; } }
+  .cheer-ring .run, .cheer-ring .ok { animation: none; }
+}

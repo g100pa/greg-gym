@@ -66,7 +66,7 @@ function workoutLoads(w, cache) {
     }
     let best = null;
     if (e.type === 'wr') {
-      if (!(e.id in cache)) cache[e.id] = (records(e.id, 'wr').e1rm || {}).v || null;
+      if (!(e.id in cache)) cache[e.id] = bestE1rm(e.id);
       best = cache[e.id];
     }
     let sum = 0;
@@ -278,7 +278,7 @@ function regenFrom() {
 
 function bestText(e) {
   const rec = records(e.id, e.type);
-  if (e.type === 'wr' && rec.e1rm) return `Szac. 1RM ${fmtVal(rec.e1rm.v, 'kg')}`;
+  if (e.type === 'wr' && rec.maxw) return `Max ${fmtVal(rec.maxw.v, 'kg')}`;
   if (e.type === 'wr' && rec.maxr) return `Najwięcej ${setLong(rec.maxr.s, 'wr')}`;
   if (e.type === 'bw' && rec.maxr) return `Najwięcej ${fmt(rec.maxr.v, 0)} powt.${rec.maxw ? ` · max +${fmt(rec.maxw.v, 1)} kg` : ''}`;
   if (e.type === 'time' && rec.maxt) return `Najdłużej ${fmtTime(rec.maxt.v)}`;

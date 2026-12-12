@@ -285,6 +285,7 @@ function voiceCommit(res) {
   }
   ui.vtext = ''; ui.vres = null;
   save(); render();
+  cheerGoals(w, 500); // 2.4.0
   // Przerwa rusza też po zapisie głosem — chwilę później i bez włączania dźwięku w trakcie dyktowania.
   if (lastItem) setTimeout(() => { if (S.active && S.active.items.includes(lastItem) && !S.active.rest) startRest(lastItem, lastSet, false); }, 600);
   toast(`Zapisano: ${names.join('; ')}`, { a: 'voiceUndo', label: 'Cofnij' });
