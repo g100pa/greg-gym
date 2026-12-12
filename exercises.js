@@ -69,6 +69,7 @@ window.GG_EXERCISES = [
   ['calf-raise', 'Wspięcia na palce', 'Łydki', 'wr'],
   // Pośladki
   ['hip-thrust', 'Hip thrust ze sztangą', 'Pośladki', 'wr'],
+  ['hip-thrust-machine', 'Hip thrust na maszynie', 'Pośladki', 'wr'], // 2.4.0 (prośba Grega)
   ['glute-bridge', 'Mostek biodrowy', 'Pośladki', 'bw'],
   ['hip-abduction', 'Odwodzenie nóg na maszynie', 'Pośladki', 'wr'],
   // Przywodziciele
@@ -157,6 +158,27 @@ window.GG_EXERCISES = [
   ['single-leg-calf-raise', 'Wspięcia na palce jednonóż', 'Łydki', 'wr'],
   ['copenhagen-plank', 'Deska kopenhaska', 'Przywodziciele', 'time'],
   ['smith-calf-raise', 'Wspięcia na palce na suwnicy Smitha', 'Łydki', 'wr'], // v1.12.6
+  // 2.4.0 BUILD 12 (Greg, filmik EMOM z kettlą: „kettlą jest więcej ćwiczeń niż mamy”). Przy dwóch kettlach ciężar jednej.
+  ['kb-american-swing', 'Swing amerykański (nad głowę)', 'Całe ciało', 'wr'],
+  ['kb-single-swing', 'Swing kettlebell jednorącz', 'Całe ciało', 'wr'],
+  ['kb-alt-swing', 'Swing naprzemienny (z ręki do ręki)', 'Całe ciało', 'wr'],
+  ['kb-clean', 'Zarzut kettli', 'Całe ciało', 'wr'],
+  ['kb-clean-press', 'Zarzut i wyciskanie kettli', 'Całe ciało', 'wr'],
+  ['kb-snatch', 'Rwanie kettli', 'Całe ciało', 'wr'],
+  ['kb-thruster', 'Thruster z kettlą', 'Całe ciało', 'wr'],
+  ['kb-get-up', 'Turecki wstaw (get-up)', 'Całe ciało', 'wr'],
+  ['kb-press', 'Wyciskanie kettli nad głowę jednorącz', 'Przód barków', 'wr'],
+  ['kb-goblet-press', 'Wyciskanie goblet (kettla za rogi)', 'Przód barków', 'wr'],
+  ['kb-halo', 'Halo z kettlą', 'Bok i tył barków', 'wr'],
+  ['kb-high-pull', 'Wysokie przyciąganie kettli jednorącz (high pull)', 'Kaptury i środek pleców', 'wr'],
+  ['kb-sumo-high-pull', 'Martwy ciąg sumo z przyciąganiem (sumo high pull)', 'Kaptury i środek pleców', 'wr'],
+  ['kb-row', 'Wiosłowanie kettlą jednorącz', 'Najszersze', 'wr'],
+  ['kb-alt-row', 'Wiosłowanie naprzemienne dwiema kettlami', 'Najszersze', 'wr'],
+  ['kb-floor-press', 'Wyciskanie kettli leżąc na podłodze', 'Klatka', 'wr'],
+  ['kb-goblet-lunge', 'Wykroki goblet', 'Przód uda', 'wr'],
+  ['kb-front-squat', 'Przysiad z kettlami w stojaku', 'Przód uda', 'wr'],
+  ['kb-deadlift', 'Martwy ciąg z kettlą', 'Pośladki', 'wr'],
+  ['kb-windmill', 'Wiatrak z kettlą', 'Brzuch', 'wr'],
 ].map(([id, name, group, type]) => ({ id, name, group, type }));
 
 // Potoczne nazwy — pomagają rozpoznać ćwiczenie z dyktowania („klata”, „przysiady”, „martwy”).
@@ -192,6 +214,7 @@ window.GG_ALIASES = {
   'smith-calf-raise': ['łydki smith', 'wspięcia smith', 'wspięcia na łydki na smithie'],
   'back-extension': ['ławka rzymska', 'hiperekstensje', 'prostowniki'],
   'hip-thrust': ['hip thrust', 'unoszenie bioder'],
+  'hip-thrust-machine': ['hip thrust maszyna', 'hip thrust na maszynie', 'maszyna do hip thrustu'],
   'plank': ['plank', 'deska'],
   'crunch': ['brzuszki'],
   'cable-crunch': ['allahy'],
@@ -238,22 +261,50 @@ window.GG_ALIASES = {
   'side-plank': ['plank bokiem', 'deska boczna'],
   'single-leg-hip-thrust': ['mostek jednonóż'],
   'reverse-lunge': ['wykroki do tyłu'],
+  'kettlebell-swing': ['swing', 'swing rosyjski', 'russian swing', 'kettla swing'],
+  'kb-american-swing': ['american swing', 'swing nad głowę'],
+  'kb-single-swing': ['swing jedną ręką'],
+  'kb-alt-swing': ['alt swing', 'swing z ręki do ręki'],
+  'kb-clean': ['clean kettla', 'zarzut kettlebell'],
+  'kb-clean-press': ['clean and press', 'clean & press'],
+  'kb-snatch': ['snatch', 'rwanie kettlebell'],
+  'kb-get-up': ['get up', 'turkish get up', 'tgu'],
+  'kb-goblet-press': ['goblet press'],
+  'kb-halo': ['halo', 'halos'],
+  'kb-high-pull': ['high pull', 'alt high pull'],
+  'kb-sumo-high-pull': ['sumo high pull'],
+  'kb-alt-row': ['alt bent row', 'wiosłowanie naprzemienne'],
+  'kb-goblet-lunge': ['goblet lunge', 'wykroki z kettlą'],
+  'kb-front-squat': ['przysiad front rack', 'przysiad z kettlą'],
+  'kb-windmill': ['windmill'],
 };
 
-// v1.12: domyślna waga gryfu (kg) do kalkulatora talerzy i rozgrzewki; reszta ćwiczeń — 0 (zmienisz w kalkulatorze).
-window.GG_BARBELL = {
-  'bench-press': 20, 'incline-bench-press': 20, 'decline-bench-press': 20, 'close-grip-bench': 20, 'ohp': 20,
-  'squat': 20, 'front-squat': 20, 'deadlift': 20, 'sumo-deadlift': 20, 'rdl': 20, 'good-morning': 20,
-  'barbell-row': 20, 'hip-thrust': 20, 'barbell-curl': 20, 'ez-bar-curl': 10, 'shrug': 20, 'power-clean': 20, 'upright-row': 20,
-};
-// v1.12.2: ćwiczenia z hantlami — ile hantli rysować w kalkulatorze (1 albo 2); można zmienić w arkuszu.
-window.GG_DUMBBELL = {
-  'db-bench-press': 2, 'incline-db-press': 2, 'db-fly': 2, 'db-shoulder-press': 2, 'arnold-press': 2, 'lateral-raise': 2,
-  'front-raise': 2, 'db-curl': 2, 'hammer-curl': 2, 'incline-db-curl': 2, 'lunge': 2, 'bulgarian-split-squat': 2,
-  'chest-supported-row': 2, 'db-row': 1, 'goblet-squat': 1, 'db-pullover': 1, 'db-kickback': 1,
-  'single-arm-db-bench': 1, 'single-arm-db-press': 1, 'concentration-curl': 1, 'single-arm-overhead-ext': 1, 'single-leg-rdl': 1,
-  'single-leg-calf-raise': 1, 'step-up': 2, 'reverse-lunge': 2,
-};
+// 2.4.0 (Greg): sprzęt przypisany do ćwiczenia — kalkulator pokazuje tylko to, co do niego pasuje.
+// bar = sztanga (gryf + talerze), db1 / db2 = jeden / dwa hantle, plates = maszyna na talerze, smith = suwnica Smitha,
+// stack = szafa (wyciągi i maszyny ze stosem sztabek), kb = kettla, sleeve = talerze na jednej końcówce gryfu (T-bar, landmine).
+// Pierwszy wpis = domyślny.
+window.GG_GEAR = {};
+for (const [gear, ids] of [
+  ['bar', 'bench-press incline-bench-press decline-bench-press close-grip-bench ohp squat front-squat deadlift sumo-deadlift rdl good-morning barbell-row hip-thrust barbell-curl ez-bar-curl power-clean upright-row'],
+  ['db1', 'db-row db-pullover db-kickback single-arm-db-bench single-arm-db-press concentration-curl single-arm-preacher-curl single-arm-overhead-ext single-leg-rdl single-leg-calf-raise'],
+  ['db2', 'db-bench-press incline-db-press db-fly db-shoulder-press arnold-press lateral-raise front-raise rear-delt-fly db-curl hammer-curl incline-db-curl lunge chest-supported-row'],
+  ['stack', 'cable-crossover pec-deck lat-pulldown seated-cable-row face-pull cable-curl triceps-pushdown leg-extension leg-curl hip-abduction hip-adduction cable-crunch low-cable-fly close-grip-pulldown straight-arm-pulldown cable-lateral-raise reverse-pec-deck rope-pushdown seated-leg-curl cable-kickback single-arm-straight-arm-pulldown single-arm-pulldown single-arm-cable-row single-arm-cable-fly single-arm-rear-delt-cable single-arm-cable-curl single-arm-pushdown cable-triceps-kickback pallof-press single-leg-extension single-leg-curl cable-hip-abduction cable-hip-adduction assisted-pull-up'],
+  ['stack plates', 'chest-press-machine shoulder-press-machine machine-row'],
+  ['plates stack', 'leg-press single-leg-press hack-squat hip-thrust-machine seated-calf-raise'],
+  ['smith', 'smith-bench-press smith-incline-press smith-ohp smith-squat smith-lunge smith-calf-raise'],
+  ['bar db2', 'shrug skull-crusher reverse-curl wrist-curl'],
+  ['bar db1', 'preacher-curl'],
+  ['db1 kb bar', 'sumo-squat'],
+  ['db1 kb', 'goblet-squat'],
+  ['kb', 'kettlebell-swing kb-american-swing kb-single-swing kb-alt-swing kb-clean kb-clean-press kb-snatch kb-thruster kb-get-up kb-press kb-goblet-press kb-halo kb-high-pull kb-sumo-high-pull kb-alt-row kb-windmill'],
+  ['kb db1', 'kb-row kb-floor-press kb-goblet-lunge kb-front-squat kb-deadlift'],
+  ['sleeve', 't-bar-row landmine-press'],
+  ['db2 bar', 'reverse-lunge bulgarian-split-squat step-up'],
+  ['stack plates db2', 'calf-raise'],
+  ['db1 stack', 'overhead-triceps'],
+]) for (const id of ids.split(' ')) window.GG_GEAR[id] = gear.split(' ');
+// Gryf inny niż 20 kg.
+window.GG_BARBELL = { 'ez-bar-curl': 10, 'preacher-curl': 10, 'skull-crusher': 10 };
 
 // Mięśnie pomocnicze (udział 0–1) — do mapy regeneracji. Ćwiczenie z tą listą traktujemy jako wielostawowe.
 window.GG_SECONDARY = {
@@ -288,6 +339,7 @@ window.GG_SECONDARY = {
   'lunge': { 'Pośladki': 0.6, Przywodziciele: 0.3 },
   'bulgarian-split-squat': { 'Pośladki': 0.6, Przywodziciele: 0.3 },
   'hip-thrust': { 'Tył uda': 0.4 },
+  'hip-thrust-machine': { 'Tył uda': 0.4 },
   'glute-bridge': { 'Tył uda': 0.3 },
   'farmers-walk': { Przedramiona: 0.6, 'Kaptury i środek pleców': 0.5, Brzuch: 0.4, 'Przód uda': 0.3, 'Łydki': 0.2 },
   'kettlebell-swing': { 'Pośladki': 0.7, 'Tył uda': 0.5, 'Dolne plecy': 0.4 },
@@ -332,6 +384,25 @@ window.GG_SECONDARY = {
   'reverse-lunge': { 'Pośladki': 0.6, 'Tył uda': 0.3 },
   'pistol-squat': { 'Pośladki': 0.5, 'Tył uda': 0.2 },
   'single-leg-hip-thrust': { 'Tył uda': 0.4 },
+  'kb-american-swing': { 'Pośladki': 0.7, 'Tył uda': 0.5, 'Dolne plecy': 0.4, 'Przód barków': 0.3 },
+  'kb-single-swing': { 'Pośladki': 0.7, 'Tył uda': 0.5, 'Dolne plecy': 0.4, Przedramiona: 0.3 },
+  'kb-alt-swing': { 'Pośladki': 0.7, 'Tył uda': 0.5, 'Dolne plecy': 0.4, Przedramiona: 0.3 },
+  'kb-clean': { 'Pośladki': 0.6, 'Tył uda': 0.4, 'Kaptury i środek pleców': 0.4, Przedramiona: 0.3 },
+  'kb-clean-press': { 'Przód barków': 0.6, 'Pośladki': 0.5, 'Tył uda': 0.3, Triceps: 0.3 },
+  'kb-snatch': { 'Pośladki': 0.6, 'Tył uda': 0.4, 'Kaptury i środek pleców': 0.4, 'Przód barków': 0.4 },
+  'kb-thruster': { 'Przód uda': 0.7, 'Przód barków': 0.6, 'Pośladki': 0.4, Triceps: 0.3 },
+  'kb-get-up': { 'Przód barków': 0.6, Brzuch: 0.6, 'Pośladki': 0.4, 'Przód uda': 0.3 },
+  'kb-press': { Triceps: 0.4, 'Bok i tył barków': 0.3 },
+  'kb-goblet-press': { Triceps: 0.4, Klatka: 0.3 },
+  'kb-high-pull': { 'Bok i tył barków': 0.5, 'Pośladki': 0.4, 'Tył uda': 0.3 },
+  'kb-sumo-high-pull': { 'Pośladki': 0.5, Przywodziciele: 0.4, 'Bok i tył barków': 0.4, 'Tył uda': 0.3 },
+  'kb-row': { Biceps: 0.4, 'Kaptury i środek pleców': 0.4 },
+  'kb-alt-row': { Biceps: 0.4, 'Kaptury i środek pleców': 0.5, 'Dolne plecy': 0.3 },
+  'kb-floor-press': { Triceps: 0.5, 'Przód barków': 0.3 },
+  'kb-goblet-lunge': { 'Pośladki': 0.6, 'Tył uda': 0.3, Przywodziciele: 0.3 },
+  'kb-front-squat': { 'Pośladki': 0.5, Przywodziciele: 0.4, Brzuch: 0.3 },
+  'kb-deadlift': { 'Tył uda': 0.6, 'Dolne plecy': 0.4 },
+  'kb-windmill': { 'Bok i tył barków': 0.3, 'Tył uda': 0.3 },
 };
 for (const e of window.GG_EXERCISES) {
   if (window.GG_ALIASES[e.id]) e.alias = window.GG_ALIASES[e.id];

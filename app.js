@@ -3,7 +3,7 @@
 'use strict';
 
 const VERSION = '2.4.0';
-const BUILD = 6; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const BUILD = 12; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -123,7 +123,7 @@ const SHORTCUT = 'Kopia zapasowa'; // v1.9: Skrót Apple, który zapisuje kopię
 const CHEV = '<svg class="chev" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5l-5 5"/></svg>';
 
 // ---------- Dane ----------
-function blank() { return { format: 1, workouts: [], custom: [], body: [], meas: [], food: [], rest: {}, plans: [], setup: {}, bars: {}, dbn: {}, goals: {}, weekGoal: 3, sc: {}, active: null, lastBackup: null }; }
+function blank() { return { format: 1, workouts: [], custom: [], body: [], meas: [], food: [], rest: {}, plans: [], setup: {}, bars: {}, dbn: {}, stack: {}, goals: {}, weekGoal: 3, sc: {}, active: null, lastBackup: null }; }
 // 2.4.0: nieczytelnego zapisu nie wolno nadpisać pustym — odkładam go pod osobny klucz i proponuję zapis do pliku.
 let brokenRaw = null;
 function load() {
@@ -134,7 +134,7 @@ function load() {
     if (s && s.format === 1) {
       const o = Object.assign(blank(), s);
       o.custom = migrateGroups(o.custom); o.rest = cleanRest(o.rest); o.meas = cleanMeas(o.meas); o.food = cleanFood(o.food);
-      o.plans = cleanPlans(o.plans); o.setup = cleanSetup(o.setup); o.bars = cleanBars(o.bars); o.dbn = cleanDbn(o.dbn); o.goals = cleanGoals(o.goals); o.weekGoal = cleanWeekGoal(o.weekGoal); o.sc = cleanSc(o.sc);
+      o.plans = cleanPlans(o.plans); o.setup = cleanSetup(o.setup); o.bars = cleanBars(o.bars); o.dbn = cleanDbn(o.dbn); o.stack = cleanStack(o.stack); o.goals = cleanGoals(o.goals); o.weekGoal = cleanWeekGoal(o.weekGoal); o.sc = cleanSc(o.sc);
       return o;
     }
   } catch (e) { /* uszkodzone dane — obsługa niżej */ }
@@ -179,9 +179,14 @@ function cleanSetup(o) {
   if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { const t = String(v || '').trim().slice(0, 80); if (t) out[k] = t; }
   return out;
 }
-function cleanDbn(o) { // v1.12.2: sprzęt w kalkulatorze: 0 sztanga, 1 hantel, 2 hantle
+function cleanStack(o) { // 2.4.0: skok sztabek w szafie dla ćwiczenia
   const out = {};
-  if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (v === 0 || v === 1 || v === 2) out[k] = v;
+  if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (v === 2.5 || v === 5 || v === 10) out[k] = v;
+  return out;
+}
+function cleanDbn(o) { // v1.12.2: sprzęt w kalkulatorze: 0 sztanga / talerze, 1 hantel, 2 hantle, 3 szafa
+  const out = {};
+  if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (v === 0 || v === 1 || v === 2 || v === 3 || v === 4) out[k] = v;
   return out;
 }
 // v1.16: cele — { exId: { w, r } kg × powt. | { r, w? } masa ciała | { t } s | { d } m | { k: 'b5k', t } bieg; at: dzień ustawienia }.
@@ -518,15 +523,19 @@ const roundKg = (v, top) => (top >= 20 ? Math.round(v / 2.5) * 2.5 : Math.round(
 // Zakres: z planu, inaczej wielostawowe 6–10, izolowane 10–15 (masa ciała: 6–12 / 12–20); gdy ktoś robi mniej powt. — zakres od jego wyniku.
 // RIR: ≤ 1 przy górze zakresu → ciężar zostaje (powtórka); ≥ 4 → skok ciężaru już od środka zakresu.
 function gearOf(e) {
+  const m = gearMode(e.id);
+  if (m === 'plates' || m === 'smith' || m === 'stack') return 'mach';
+  if (m === 'kb') return 'kb';
+  if (m === 'sleeve') return 'bar';
   if (dbOf(e.id)) return 'db';
-  if (barOf(e.id) > 0) return 'bar';
+  if (m === 'bar') return 'bar';
   const n = e.name.toLowerCase();
   if (/hantl|hantel|kettlebell/.test(n)) return 'db';
   if (/maszyn|wyciąg|lin[ekay]|suwnic|smith|wypych|prasa|modlitewnik/.test(n)) return 'mach';
   if (/sztang|gryf|martwy|przysiad|zarzut|landmine|wiosłowanie t/.test(n)) return 'bar';
   return 'other';
 }
-const GEAR_STEPS = { db: [1, 2, 2.5, 5], bar: [2.5, 5, 10], mach: [2.5, 5, 10], other: [1, 2.5, 5] };
+const GEAR_STEPS = { kb: [2, 4], db: [1, 2, 2.5, 5], bar: [2.5, 5, 10], mach: [2.5, 5, 10], other: [1, 2.5, 5] };
 function balancedInc(e, top) {
   const st = e.type === 'bw' ? [2.5, 5] : GEAR_STEPS[gearOf(e)], want = top * 0.025;
   return st.find((x) => x >= want * 0.8) || st[st.length - 1];
@@ -549,11 +558,20 @@ function balancedHint(e, it, sets) {
   const atTop = lowR >= hi, early = rir != null && rir >= 4 && lowR >= Math.round((lo + hi) / 2);
   if (atTop && rir != null && rir <= 1) hintT = { w: top > 0 ? top : null, r: hi };
   if (atTop && rir != null && rir <= 1) return `${head} — góra zakresu, ale bez zapasu: dziś powtórz ${top > 0 ? kg(top) + ' × ' + hi : hi + ' powt.'}.`;
+  if ((atTop || early) && top > 0 && gearMode(e.id) === 'kb') { // 2.4.0: kettle mają stałe rozmiary — następna albo więcej powtórzeń
+    const nx = KB_SIZES.find((x) => x > top + 1e-9);
+    hintT = nx ? { w: nx, r: lo } : { w: top, r: lowR + 1 };
+    return nx ? `${head} — ${atTop ? `góra zakresu ${lo}–${hi}` : 'duży zapas'}: dziś ${kg(nx)} × ${lo}.` : `${head} — najcięższa kettla: dziś ${kg(top)}, celuj w ${lowR + 1} powt.`;
+  }
+  if ((atTop || early) && top >= dbCap(e.id)) { // 2.4.0: cięższych hantli nie ma — rośnie liczba powtórzeń
+    hintT = { w: DB_MAX, r: lowR + 1 };
+    return `${head} — najcięższe hantle: dziś ${kg(DB_MAX)}, celuj w ${lowR + 1} powt.`;
+  }
   if (atTop || early) {
     if (bw && top <= 0) hintT = /podciąg|poręcz|dipy/i.test(e.name) ? { w: 2.5, r: lo } : { w: null, r: lowR + 1 };
     if (bw && top <= 0) return /podciąg|poręcz|dipy/i.test(e.name) ? `${head} — góra zakresu ${lo}–${hi}: dziś dociąż +2,5 kg i ${lo} powt.`
       : `${head} — góra zakresu ${lo}–${hi}: dziś trudniejsza wersja (wolniej, z pauzą) albo ${lowR + 1} powt.`; // pompki, brzuch — bez pasa
-    const inc = balancedInc(e, top);
+    const inc = Math.min(balancedInc(e, top), dbCap(e.id) - top);
     hintT = { w: top + inc, r: lo };
     return `${head} — ${atTop ? `góra zakresu ${lo}–${hi}` : 'duży zapas'}: dziś ${kg(top + inc)} × ${lo}.`;
   }
@@ -922,16 +940,101 @@ function exMatches(e, q) {
 // ---------- Talerze i rozgrzewka (v1.12) ----------
 const sheetWrap = (title, b) => `<div class="sheet" role="dialog" aria-modal="true" aria-label="${title}"><div class="grabber"></div>
     <div class="sheet-head"><span></span><h2>${title}</h2><button class="nav-btn bold" data-a="closeSheet" style="justify-self:end">Gotowe</button></div>${b}</div>`;
+const gearWrap = (title, b) => sheetWrap(title, b).replace('data-a="closeSheet"', 'data-a="gearDone"'); // BUILD 12: Gotowe wpisuje pokazany ciężar
 const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25, 0.5, 0.25]; // v1.12.2: + mikrotalerze 0,5 i 0,25 (prośba Grega)
-const dbOf = (exId) => (exId in S.dbn ? S.dbn[exId] : (window.GG_DUMBBELL && window.GG_DUMBBELL[exId]) || 0);
-const barOf = (exId) => (exId in S.bars ? S.bars[exId] : (window.GG_BARBELL && window.GG_BARBELL[exId]) || 0);
+// 2.4.0 (Greg): tylko sprzęt pasujący do ćwiczenia (przysiad ze sztangą nie ma hantli); własne ćwiczenia — dowolny.
+const gearList = (exId) => { const e = exById(exId); if (e && !e.custom) return (window.GG_GEAR && window.GG_GEAR[exId]) || [];
+  if (!e) return [];
+  if (/kettl|odważnik/i.test(e.name)) return ['kb', 'db1', 'db2']; // własne: sprzęt domyślny z nazwy
+  if (/landmine|t-?bar/i.test(e.name)) return ['sleeve', 'bar'];
+  return /maszyn|wyciąg|brama|szaf/i.test(e.name) ? ['stack', 'bar', 'db1', 'db2'] : ['bar', 'db1', 'db2', 'stack'];
+};
+function gearMode(exId) { // S.dbn: 0 = sztanga / talerze, 1 / 2 = liczba hantli, 3 = szafa, 4 = kettla; wybór spoza listy pomijam
+  const list = gearList(exId), v = S.dbn[exId];
+  const saved = v === undefined ? null : v === 3 ? 'stack' : v === 4 ? 'kb' : v ? 'db' + v : list.find((g) => g === 'bar' || g === 'plates' || g === 'smith' || g === 'sleeve');
+  return list.includes(saved) ? saved : list[0] || '';
+}
+const dbOf = (exId) => { const m = gearMode(exId); return m === 'db1' ? 1 : m === 'db2' ? 2 : 0; };
+function barOf(exId) {
+  const m = gearMode(exId), own = exById(exId) && exById(exId).custom;
+  if (m === 'smith' || m === 'sleeve' || (m === 'bar' && own)) return S.bars[exId] || 0; // T-bar / landmine: domyślnie liczone same talerze
+  return m === 'bar' ? S.bars[exId] || (window.GG_BARBELL && window.GG_BARBELL[exId]) || 20 : 0;
+}
+const DB_MAX = 50; // 2.4.0 (Greg): hantle kończą się na 50 kg (ciężar jednego)
+const dbCap = (exId) => (dbOf(exId) ? DB_MAX : Infinity);
+// 2.4.0 (Greg, zdjęcie): szafa — stos sztabek z kołkiem. Ciężar poniżej skoku stosu = dokładka na wierzch (co 2,5 kg i każda inna).
+const STACK_SHOW = 9, STACK_MAX = 300;
+const stepOf = (exId) => S.stack[exId] || 5;
+const stackSign = (exId) => (exId === 'assisted-pull-up' ? -1 : 1); // asysta zapisywana na minusie
+function stackHtml(kg, step) {
+  const pin = kg > 0 ? Math.floor(kg / step + 1e-9) * step : 0, add = Math.round((kg - pin) * 100) / 100;
+  const first = Math.max(1, Math.min(Math.round(pin / step) - 4, Math.floor(STACK_MAX / step) - STACK_SHOW + 1));
+  const bricks = Array.from({ length: STACK_SHOW }, (_, k) => {
+    const v = (first + k) * step;
+    return `<button class="brick${v === pin ? ' pin' : v < pin ? ' up' : ''}" data-a="stackPick" data-v="${v}" aria-pressed="${v === pin}" aria-label="${fmt(v, 2)} kg"><i aria-hidden="true"></i><span><b>${fmt(v, 2)}</b> kg</span></button>`;
+  }).join('');
+  const txt = pin && add ? `Kołek ${fmt(pin, 2)} kg + dokładka ${fmt(add, 2)} kg` : pin ? `Kołek na ${fmt(pin, 2)} kg` : add ? `Sama dokładka ${fmt(add, 2)} kg` : 'Dotknij sztabkę';
+  return `<div class="stack">${add ? `<div class="stack-add">+${fmt(add, 2)} kg</div>` : ''}${bricks}</div>
+    <p class="center small muted">${txt}</p>
+    <div class="stack-nudge"><button class="btn btn-tinted" data-a="stackNudge" data-v="-2.5">− 2,5 kg</button><button class="btn btn-tinted" data-a="stackNudge" data-v="2.5">+ 2,5 kg</button></div>`;
+}
+// 2.4.0 BUILD 12 (Greg: „jeden system dla wszystkich”): każdy sprzęt jak szafa — dotyk sprzętu wpisuje ciężar do serii.
+const plGeo = (s) => (isBwSheet(s) ? { bar: 0, n: 1 } : { bar: barOf(s.exId), n: sidesOf(s.exId) });
+const plOut = (kg, g) => (kg >= g.bar && (platesFor(kg, g.bar, g.n) || {}).out) || [];
+// BUILD 12 (Greg: „te, które stuknąłem”): talerze w kolejności stukania (`sheet.pl`, zapisane w serii jako `pl`), dopóki zgadza się ciężar;
+// ciężar wpisany ręcznie albo − / + → najmniej talerzy.
+const plSum = (a) => a.reduce((x, y) => x + y, 0);
+const plMine = (s, g) => (Array.isArray(s.pl) && s.pl.length && s.pl.every((p) => PLATE_FACE[p]) && Math.abs(g.bar + plSum(s.pl) * g.n - (s.kg || 0)) < 1e-6 ? s.pl : null);
+const plCur = (s, g) => plMine(s, g) || plOut(s.kg || 0, g);
+const plKeep = (a, b) => { let k = 0; while (k < a.length && k < b.length && a[k] === b[k]) k++; return k; };
+const isBwSheet = (s) => !!s.bw; // masa ciała: pas (dociążenie +) albo guma (asysta −)
+const gearCap = (s) => (isBwSheet(s) ? 200 : gearMode(s.exId) === 'stack' ? STACK_MAX : dbOf(s.exId) ? DB_MAX : 1000);
+const gearSign = (s) => (isBwSheet(s) ? (s.bwm === 'band' ? -1 : 1) : stackSign(s.exId));
+function stackSet(v) { // ciężar z dotyku sprzętu = ciężar serii (szafa, kettla, talerze, hantle, pas, guma)
+  const s = sheet, w = curW(), it = w && w.items[s.i], set = it && it.exId === s.exId ? it.sets[s.j] : null;
+  s.kg = Math.min(gearCap(s), Math.max(0, Math.round(v * 100) / 100));
+  if (set) {
+    set.w = s.kg ? s.kg * gearSign(s) : null;
+    if (plMine(s, plGeo(s))) set.pl = s.pl.slice(); else delete set.pl;
+    delete set.auto;
+    persist(); render(); markPRs(w, s.exId, itemType(it), cur().view !== 'edit');
+  }
+  renderSheet();
+}
+// Seria, której dotyczy przycisk „Szafa”: pierwsza robocza bez ✓, inaczej ostatnia.
+const stackRow = (it) => { let j = it.sets.findIndex((s) => !s.done && !s.warm); if (j < 0) j = it.sets.findIndex((s) => !s.done); return j < 0 ? it.sets.length - 1 : j; };
+// Okno sprzętu dla serii (menu numeru serii i przytrzymanie pola KG); null = ćwiczenie bez sprzętu.
+function gearEntry(w, i, j) {
+  const it = w && w.items[i], s = it && it.sets[j];
+  if (!s) return null;
+  const mode = gearMode(it.exId);
+  if (mode && (itemType(it) === 'wr' || mode === 'stack')) { // szafa także przy podciąganiu z asystą // v1.12: talerze / hantle / szafa dla ciężaru tej serii
+    const kg = calcKg(w, it, j), md = dbOf(it.exId);
+    const name = mode === 'stack' ? 'Szafa' : mode === 'kb' ? 'Kettla' : md ? (md === 2 ? 'Hantle' : 'Hantel') : 'Talerze';
+    return { label: kg ? `${name} (${fmt(kg, 2)} kg)` : name, run: () => openSheet({ type: 'plates', exId: it.exId, kg: kg || 0, pl: s.pl, i, j }) }; // BUILD 12: także bez ciężaru
+  }
+  if (itemType(it) === 'bw') { // BUILD 12: masa ciała — pas (+) albo guma (−)
+    const p = prevMatch(prevSets(it.exId, w), it.sets, j), sw = s.w || (p && p.w) || 0;
+    return { label: sw ? `Dociążenie (${sw > 0 ? '+' : '−'}${fmt(Math.abs(sw), 2)} kg)` : 'Dociążenie', run: () => openSheet({ type: 'plates', bw: 1, bwm: sw < 0 ? 'band' : 'belt', exId: it.exId, kg: Math.abs(sw), pl: s.pl, i, j }) };
+  }
+  return null;
+}
+function calcKg(w, it, j) { // ciężar serii albo z poprzedniego razu
+  const s = it.sets[j], p = prevMatch(prevSets(it.exId, w), it.sets, j) || (j > 0 ? it.sets[j - 1] : null);
+  return s && s.w ? Math.abs(s.w) : p && p.w ? Math.abs(p.w) : null;
+}
+function openStack(i, j) {
+  const w = curW(), it = w && w.items[i];
+  if (it) openSheet({ type: 'plates', exId: it.exId, kg: calcKg(w, it, j) || 0, i, j });
+}
 // Talerze na jedną stronę gryfu; rest = ile kg nie da się ułożyć z dostępnych talerzy.
-function platesFor(total, bar) {
-  let side = (total - bar) / 2;
+const sidesOf = (exId) => (gearMode(exId) === 'sleeve' ? 1 : 2); // T-bar, landmine: talerze tylko na jednej końcówce
+function platesFor(total, bar, sides = 2) {
+  let side = (total - bar) / sides;
   if (side < -1e-9) return null;
   const out = [];
   for (const p of PLATES) while (side >= p - 1e-9) { out.push(p); side -= p; }
-  return { out, rest: Math.round(side * 2 * 100) / 100 };
+  return { out, rest: Math.round(side * sides * 100) / 100 };
 }
 // v1.12.2: talerze z przodu, ułożone jak w zestawie (wzór Grega: zdjęcie bumperów) — realne kolory i „25 KG” na talerzu.
 // [promień, kolor, kolor napisu]; 0 = stal (gradient) dla małych talerzy. Kolejność: od zakładanego pierwszego; ostatni cały.
@@ -983,16 +1086,20 @@ function gearDefs() {
 }
 // v2.0.2: talerze 3D — guma z połyskiem i fakturą, grubość i cień na poprzednim talerzu, z lewej gryf z radełkiem, z prawej zacisk.
 // keep = ile pierwszych talerzy zostaje bez ruchu (zmiana gryfu: reszta zjeżdża i wjeżdża nowa).
-function plateFanSvg(plates, keep = 0) {
+function plateFanSvg(plates, keep = 0, label = 'Na każdą stronę', o = {}) { // 2.4.0 BUILD 12: o.tap = talerz zdejmowany stuknięciem, o.belt = pas (łańcuch zamiast gryfu), o.clampGo = zacisk wjeżdża
   const { W, off, ccx: clampX, items } = plateFan(plates), cy = 66, H = 132;
   const r0 = items.length ? items[0].r : 30, bx = off - FAN_BAR + 2;
-  let g = `<g class="bar-l"><rect x="${n1(bx)}" y="${cy - 5}" width="36" height="10" fill="url(#gg-cyl)" mask="url(#gg-fadem)"/><rect x="${n1(bx)}" y="${cy - 5}" width="36" height="10" fill="url(#gg-knurl)" mask="url(#gg-fadem)"/>`
+  let g = o.belt ? `<g class="bar-l">${Array.from({ length: Math.ceil((off + r0 - bx) / 9) + 1 }, (_, k) => k % 2
+    ? `<rect x="${n1(bx + k * 9 - 4)}" y="${cy - 1.6}" width="8" height="3.2" rx="1.6" fill="#8e8e93"/>`
+    : `<ellipse cx="${n1(bx + k * 9)}" cy="${cy}" rx="6" ry="4" fill="none" stroke="url(#gg-cyl)" stroke-width="2.4"${k < 4 ? ' mask="url(#gg-fadem)"' : ''}/>`).join('')}</g>`
+    : `<g class="bar-l"><rect x="${n1(bx)}" y="${cy - 5}" width="36" height="10" fill="url(#gg-cyl)" mask="url(#gg-fadem)"/><rect x="${n1(bx)}" y="${cy - 5}" width="36" height="10" fill="url(#gg-knurl)" mask="url(#gg-fadem)"/>`
     + `<rect x="${n1(bx + 41)}" y="${cy - 7}" width="${n1(off + r0 - bx - 41)}" height="14" fill="url(#gg-cyl)"/>`
     + `<rect x="${n1(bx + 33)}" y="${cy - 16}" width="9" height="32" rx="3" fill="url(#gg-cyl)" stroke="#000" stroke-opacity=".35"/></g>`;
+  if (!items.length && !o.belt) g += `<rect x="${n1(off + 30)}" y="${cy - 7.5}" width="17" height="15" fill="url(#gg-cyl)"/>`; // pusty gryf: tuleja
   for (const [k, it] of items.entries()) {
     const [r, c, t] = PLATE_FACE[it.p], cx = n1(it.cx), s = fmt(it.p, 2), big = !!c, th = big ? 6 : 3.5;
     const d = k < keep ? 0 : Math.round(300 * (1 - Math.pow(0.78, k - keep)));
-    g += `<g class="pl ${k < keep ? 'stay' : 'go'}" style="--d:${d}ms">`;
+    g += `<g class="pl ${k < keep ? 'stay' : 'go'}" style="--d:${d}ms"${o.tap ? ` data-a="plOff" data-k="${k}" role="button" aria-label="Zdejmij ${s} kg"` : ''}>`;
     if (k) g += `<circle cx="${n1(cx - th - 3)}" cy="${cy + 3}" r="${r + 1}" fill="#000" opacity=".55" filter="url(#gg-blur)"/>`;
     const side = big ? shadeCol(c, 0.48) : '#5e5e63';
     g += `<circle cx="${n1(cx - th)}" cy="${cy}" r="${r}" fill="${side}" stroke="#000" stroke-opacity=".45"/><rect x="${n1(cx - th)}" y="${cy - r}" width="${th}" height="${2 * r}" fill="${side}"/>`;
@@ -1021,9 +1128,9 @@ function plateFanSvg(plates, keep = 0) {
     g += `<ellipse cx="${ex}" cy="${ey}" rx="${n1(r * 0.44)}" ry="${n1(r * 0.15)}" transform="rotate(-20 ${ex} ${ey})" fill="url(#gg-gloss)"/>`;
     g += '</g>';
   }
-  if (items.length) { // zacisk na tulei + koniec tulei
+  if (items.length && !o.belt) { // zacisk na tulei + koniec tulei
     const L = items[items.length - 1], ccx = n1(clampX), d = Math.round(300 * (1 - Math.pow(0.78, Math.max(0, items.length - keep)))) + 90;
-    g += `<g class="pl ${keep >= items.length ? 'stay' : 'go'} clamp" style="--d:${d}ms">`
+    g += `<g class="pl ${keep >= items.length && !o.clampGo ? 'stay' : 'go'} clamp" style="--d:${d}ms">`
       + `<circle cx="${n1(ccx - 5)}" cy="${cy + 2}" r="15" fill="#000" opacity=".5" filter="url(#gg-blur)"/>`
       + `<circle cx="${n1(ccx - 4)}" cy="${cy}" r="15" fill="#111113"/><rect x="${n1(ccx - 4)}" y="${cy - 15}" width="4" height="30" fill="#111113"/>`
       + `<circle cx="${ccx}" cy="${cy}" r="15" fill="#2c2c2e"/><circle cx="${ccx}" cy="${cy}" r="14.2" fill="none" stroke="url(#gg-rim)" stroke-width="1.6"/>`
@@ -1031,7 +1138,65 @@ function plateFanSvg(plates, keep = 0) {
       + `<rect x="${ccx}" y="${cy - 7.5}" width="17" height="15" fill="url(#gg-cyl)"/><circle cx="${n1(ccx + 17)}" cy="${cy}" r="7.5" fill="url(#gg-steel)" stroke="#8e8e93"/></g>`;
   }
   const defs = gearDefs().replace('</defs>', `<mask id="gg-fadem" maskUnits="userSpaceOnUse" x="0" y="0" width="${n1(W)}" height="${H}"><rect x="${n1(bx)}" y="0" width="36" height="${H}" fill="url(#gg-fadeg)"/></mask></defs>`);
-  return `<svg class="plate-fan" viewBox="0 0 ${n1(W)} ${H}" role="img" aria-label="Na każdą stronę: ${plates.map((p) => fmt(p, 2)).join(', ')} kg">${defs}${g}</svg>`;
+  return `<svg class="plate-fan" viewBox="0 0 ${n1(W)} ${H}" role="img" aria-label="${label}: ${plates.map((p) => fmt(p, 2)).join(', ')} kg">${defs}${g}</svg>`;
+}
+// 2.4.0 (Greg, zdjęcie kettli zawodniczych): kettla w kolorze swojej wagi. Kolory 8–48 kg jak w zestawach zawodniczych
+// (Rogue Competition Kettlebells, sprawdzone 2026-12-12; 20 kg fioletowa jak w większości zestawów — u Rogue szara);
+// rozmiary spoza zestawu (4, 6, 18, 22, 26) — żeliwne czarne. Kettla ma tylko te rozmiary: wybór stuknięciem.
+const KB_SIZES = [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 44, 48];
+const KB_COL = { 8: '#EE7FB0', 10: '#EE7FB0', 12: '#5BB8F0', 14: '#5BB8F0', 16: '#F2C200', 20: '#8E4FD0', 24: '#1E9E4A', 28: '#F57C1F',
+  32: '#E5352B', 36: '#8E8E93', 40: '#ECEBE6', 44: '#24408F', 48: '#D4AF37' };
+const KB_IRON = '#3A3A3C', kbCol = (kg) => KB_COL[kg] || KB_IRON; // żeliwo: grafit z jasnym obrysem (na ciemnym tle czarna by znikała)
+const kbInk = (c) => { const v = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] > 0.5 ? '#1C1C1E' : '#F2F0E8'; };
+// Kształt (jednostki 120 × 140): kula ze ściętym dnem, chromowany kabłąk, kolorowe nasady kabłąka.
+const KB_BODY = 'M41.4 124A44 44 0 1 1 78.6 124Z', KB_HAN = 'M35 58L32 30Q32 10 52 10L68 10Q88 10 88 30L85 58';
+function kettleSvg(kg) {
+  const c = kbCol(kg), ink = kbInk(c), s = fmt(kg, 2), fs = s.length > 2 ? 23 : 27;
+  return `<svg class="plate-fan kb-fan" viewBox="0 0 120 146" role="img" aria-label="Kettla ${s} kg"><g class="kb">
+    <ellipse cx="60" cy="131" rx="30" ry="5" fill="#000" opacity=".6" filter="url(#gg-blur)"/>
+    <path d="${KB_HAN}" fill="none" stroke="#2a2a2d" stroke-width="12" stroke-linecap="round"/>
+    <path d="${KB_HAN}" fill="none" stroke="url(#kb-chrome)" stroke-width="9" stroke-linecap="round"/>
+    <path d="M33.6 46L31 30Q31 9 52 9" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M35.4 62L33.6 44M84.6 62L86.4 44" stroke="${shadeCol(c, 0.8)}" stroke-width="12.5" stroke-linecap="round"/>
+    <path d="${KB_BODY}" fill="${c}"/>
+    <g ${GEAR_FONT} text-anchor="middle"><text x="60.7" y="${fs > 25 ? 92.8 : 91.8}" font-size="${fs}" fill="#000" fill-opacity=".28">${s}</text><text x="60" y="${fs > 25 ? 92 : 91}" font-size="${fs}" fill="${ink}">${s}</text>
+      <text x="60" y="106" font-size="9.5" letter-spacing=".1em" fill="${ink}" fill-opacity=".85">KG</text></g>
+    <path d="${KB_BODY}" fill="#000" filter="url(#gg-grain)" opacity=".5"/><path d="${KB_BODY}" fill="url(#gg-shade)"/>
+    <ellipse cx="44" cy="58" rx="17" ry="7" transform="rotate(-32 44 58)" fill="url(#gg-gloss)"/>
+    <path d="${KB_BODY}" fill="none" stroke="${c === KB_IRON ? '#fff' : '#000'}" stroke-opacity="${c === KB_IRON ? '.28' : '.35'}"/></g></svg>`;
+}
+const kbMini = (kg) => `<svg viewBox="22 2 76 128" aria-hidden="true"><path d="${KB_HAN}" fill="none" stroke="#c7c7cc" stroke-width="9" stroke-linecap="round"/><path d="${KB_BODY}" fill="${kbCol(kg)}" stroke="${KB_COL[kg] ? '#000' : '#fff'}" stroke-opacity="${KB_COL[kg] ? '.35' : '.45'}" stroke-width="3"/></svg>`;
+const kbDefs = () => `<svg width="0" height="0" style="position:absolute" aria-hidden="true">${gearDefs().replace('</defs>', '<linearGradient id="kb-chrome" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6e6e73"/><stop offset=".22" stop-color="#f2f2f7"/><stop offset=".5" stop-color="#a1a1a6"/><stop offset=".78" stop-color="#f2f2f7"/><stop offset="1" stop-color="#6e6e73"/></linearGradient></defs>')}</svg>`;
+function kettleHtml(kg) { // duży rysunek wybranej kettli + siatka rozmiarów (stuknięcie = ciężar serii)
+  const exact = KB_SIZES.includes(kg), lo = [...KB_SIZES].reverse().find((x) => x < kg), hi = KB_SIZES.find((x) => x > kg);
+  let b = kbDefs();
+  if (exact) b += kettleSvg(kg);
+  else if (kg > 0) b += `<p class="center muted kb-miss">${!hi ? `Najcięższa kettla: ${KB_SIZES[KB_SIZES.length - 1]} kg` : !lo ? `Najlżejsza kettla: ${KB_SIZES[0]} kg` : `Nie ma kettli ${fmt(kg, 2)} kg — najbliższe ${lo} i ${hi} kg`}</p>`;
+  b += `<div class="kb-grid" role="group" aria-label="Rozmiary kettli">${KB_SIZES.map((v) => `<button class="kb-cell${v === kg ? ' on' : ''}${!exact && (v === lo || v === hi) ? ' near' : ''}" data-a="stackPick" data-v="${v}" aria-pressed="${v === kg}" aria-label="${v} kg">${kbMini(v)}<span>${v}</span></button>`).join('')}</div>`;
+  return b;
+}
+// 2.4.0 BUILD 12: stojak z talerzami (stuknięcie = para na gryf; na pasie i jednej końcówce — jeden talerz)
+const rackPlate = (p) => { const [r, c] = PLATE_FACE[p], R = n1(8 + r * 0.2);
+  return `<svg viewBox="-22 -22 44 44" aria-hidden="true"><circle r="${R}" fill="${c || 'url(#gg-steel)'}" stroke="#000" stroke-opacity=".4"/><circle r="${n1(R * 0.78)}" fill="none" stroke="#000" stroke-opacity=".25" stroke-width="1.2"/><circle r="3" fill="#1c1c1e"/></svg>`; };
+const rackHtml = (n) => `<div class="kb-grid rack" role="group" aria-label="Stojak z talerzami">${PLATES.map((p) => `<button class="kb-cell" data-a="plOn" data-v="${p}" aria-label="Dołóż ${n > 1 ? '2 × ' : ''}${fmt(p, 2)} kg">${rackPlate(p)}<span>${fmt(p, 2)}</span></button>`).join('')}</div>`;
+const gearNudgeHtml = (lo, hi) => `<div class="stack-nudge"><button class="btn btn-tinted" data-a="gearNudge" data-v="-1">− ${lo}</button><button class="btn btn-tinted" data-a="gearNudge" data-v="1">+ ${hi}</button></div>`;
+// Hantle: stojak 1–10 co 1, dalej co 2,5 do 50 kg.
+const DB_SIZES = [...Array.from({ length: 10 }, (_, k) => k + 1), ...Array.from({ length: 16 }, (_, k) => 12.5 + k * 2.5)];
+const dbMini = (kg) => { const h = n1(9 + Math.min(kg, 50) * 0.26), hw = n1(4 + Math.min(kg, 50) * 0.08);
+  return `<svg viewBox="0 0 40 26" aria-hidden="true"><rect x="10" y="11.5" width="20" height="3" rx="1.5" fill="#a1a1a6"/><rect x="${n1(10 - hw)}" y="${n1(13 - h / 2)}" width="${hw}" height="${h}" rx="1.5" fill="#3a3a3d" stroke="#8e8e93" stroke-width=".8"/><rect x="30" y="${n1(13 - h / 2)}" width="${hw}" height="${h}" rx="1.5" fill="#3a3a3d" stroke="#8e8e93" stroke-width=".8"/></svg>`; };
+const sizeGrid = (list, kg, mini, lab) => `<div class="kb-grid" role="group" aria-label="${lab}">${list.map((v) => `<button class="kb-cell${v === kg ? ' on' : ''}" data-a="stackPick" data-v="${v}" aria-pressed="${v === kg}" aria-label="${fmt(v, 2)} kg">${mini(v)}<span>${fmt(v, 2)}</span></button>`).join('')}</div>`;
+// Gumy do asysty (zapis na minusie). Kolory jak w popularnych zestawach gum oporowych.
+const BANDS = [[5, '#F2C200'], [10, '#E5352B'], [15, '#3A3A3C'], [20, '#8E4FD0'], [25, '#1E9E4A'], [35, '#1F6FE0']];
+const bandCol = (kg) => (BANDS.find((b) => b[0] === kg) || [0, '#636366'])[1];
+const bandMini = (kg) => { const sw = n1(2 + kg / 9), dark = bandCol(kg) === '#3A3A3C'; // czarna guma: jasny obrys, inaczej znika na ciemnym tle
+  return `<svg viewBox="0 0 24 36" aria-hidden="true">${dark ? `<rect x="5" y="3" width="14" height="30" rx="7" fill="none" stroke="#8e8e93" stroke-width="${n1(sw + 1.6)}"/>` : ''}<rect x="5" y="3" width="14" height="30" rx="7" fill="none" stroke="${bandCol(kg)}" stroke-width="${sw}"/></svg>`; };
+function bandSvg(kg) {
+  const c = bandCol(kg), sw = n1(7 + kg / 4);
+  return `<svg class="plate-fan kb-fan" viewBox="0 0 120 146" role="img" aria-label="Guma ${kg} kg"><g class="kb">
+    <rect x="54" y="2" width="12" height="10" rx="3" fill="url(#gg-cyl)"/>
+    <rect x="38" y="10" width="44" height="124" rx="22" fill="none" stroke="${c === '#3A3A3C' ? '#8e8e93' : shadeCol(c, 0.6)}" stroke-width="${sw}"/>
+    <rect x="38" y="10" width="44" height="124" rx="22" fill="none" stroke="${c}" stroke-width="${n1(sw - 2.4)}"/>
+    <rect x="38" y="10" width="44" height="124" rx="22" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="1.4" transform="translate(-1.5 -1.5)"/></g></svg>`;
 }
 // v2.0.2: hantle 3D — sześciokątne głowice z gumy (połysk, faktura), radełkowany uchwyt, cień pod spodem.
 // Prosty rzut: obrót 28° wokół pionu (widać czoło prawej głowicy) i 14° z góry; ściany z normalną do widza, cieniowane światłem z lewej góry.
@@ -1110,6 +1275,7 @@ function warmupSets(exId, top) {
   for (const [f, r] of steps) {
     let w = f ? roundKg(top * f, top) : bar;
     if (bar > 0 && w < bar) w = bar;
+    if (gearMode(exId) === 'kb') w = [...KB_SIZES].reverse().find((x) => x <= w) || 0; // 2.4.0: kettla tylko w swoich rozmiarach
     if (w <= 0 || w >= top * 0.9 || (out.length && w <= out[out.length - 1].w)) continue; // seria prawie robocza to już nie rozgrzewka
     out.push({ w, r, warm: true });
   }
@@ -1264,6 +1430,8 @@ function workoutsByDay() {
   return m;
 }
 const CAL_END_Y = 2050;
+// Pucharek z liczbą w czaszy (kalendarz w Historii).
+const cupBadge = (n) => `<span class="cal-cup" aria-hidden="true"><i>🏆</i>${n > 1 ? `<b>${n > 9 ? '9+' : n}</b>` : ''}</span>`; // BUILD 12 (Greg): ten sam pucharek co przy serii, przyklejony do pierścienia dnia
 function calendarCard(byDay, stick) {
   if (ui.calM == null) { const d = new Date(); ui.calM = new Date(d.getFullYear(), d.getMonth(), 1).getTime(); }
   if (!ui.calD) ui.calD = todayISO();
@@ -1281,12 +1449,13 @@ function calendarCard(byDay, stick) {
     if (ws.length) n += ws.length;
     const fd = foodDay(iso), food = fd && fd.kcal > 0;
     if (food && iso < today) kc.push(fd);
+    const prn = ws.reduce((a, w) => a + (w.prs || []).length, 0); // 2.4.0 (Greg): pucharek z liczbą rekordów dnia
     const cls = ['cal-day', ws.length ? 'has' : '', iso === today ? 'today' : '', iso === ui.calD ? 'sel' : ''].filter(Boolean).join(' ');
-    const label = `${DF_CAL.format(new Date(y, mo, d))}${ws.length ? `, ${ws.length} ${plural(ws.length, 'trening', 'treningi', 'treningów')}` : ''}${food ? `, ${fd.kcal} kcal` : ''}${iso === today ? ', dziś' : ''}`;
+    const label = `${DF_CAL.format(new Date(y, mo, d))}${ws.length ? `, ${ws.length} ${plural(ws.length, 'trening', 'treningi', 'treningów')}` : ''}${prn ? `, ${prn} ${plural(prn, 'rekord', 'rekordy', 'rekordów')}` : ''}${food ? `, ${fd.kcal} kcal` : ''}${iso === today ? ', dziś' : ''}`;
     const goal = food ? kcalGoal(iso) : null, ref = goal || base; // v2.0.11: względem celu z Fitatu (bez celu — średnia z 28 dni)
     const fr = food && ref ? Math.min(1, fd.kcal / ref) : food ? 1 : 0, over = !!goal && fd.kcal > goal * 1.1;
     const rings = ws.length || food ? `<svg class="cr" viewBox="0 0 40 40" aria-hidden="true" style="--k:${k++}">${ws.length ? '<circle class="rg rw" cx="20" cy="20" r="18" pathLength="1" stroke-dasharray="1" stroke="url(#cal-rg)" style="--len:1"/>' : ''}${food ? `<circle class="rft" cx="20" cy="20" r="13.4"/><circle class="rg rf${over ? ' over' : ''}" cx="20" cy="20" r="13.4" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${(1 - fr).toFixed(3)}" style="--len:1"/>` : ''}</svg>` : '';
-    cells += `<button class="${cls}" data-a="calDay" data-d="${iso}" aria-label="${esc(label)}" aria-pressed="${iso === ui.calD}">${rings}<span class="n">${d}</span></button>`;
+    cells += `<button class="${cls}" data-a="calDay" data-d="${iso}" aria-label="${esc(label)}" aria-pressed="${iso === ui.calD}">${rings}<span class="n">${d}</span>${prn ? cupBadge(prn) : ''}</button>`;
   }
   const now = new Date(), atNow = y === now.getFullYear() && mo === now.getMonth();
   const atEnd = y > CAL_END_Y || (y === CAL_END_Y && mo >= 11); // v2.0.20 (Greg): przyszłe miesiące do grudnia 2050
@@ -1438,6 +1607,14 @@ const VIEWS = {
     return { title: e.name, large: true, body: b };
   },
 
+  records() {
+    const last = recentPRs(), best = bestResults();
+    let b = '';
+    if (!best.length) return { title: 'Rekordy', large: true, backLabel: 'Profil', body: `<div class="card"><div class="empty-in">${emptyIcon('results', 'sm')}<p class="muted">Brak wyników</p></div></div>` };
+    if (last.length) b += `<div class="section-h">Ostatnio pobite</div><div class="list">${last.slice(0, 20).map(prRow).join('')}</div>`;
+    b += `<div class="section-h">Najlepsze wyniki</div><div class="list">${best.map((x) => `<button class="list-row" data-a="openEx" data-id="${x.id}"><div class="grow"><div class="t">${esc(x.name)}</div><div class="s">${esc(x.what)} · ${esc(DF.dayY.format(x.t))}</div></div><div class="v">${esc(x.v)}</div>${CHEV}</button>`).join('')}</div>`;
+    return { title: 'Rekordy', large: true, backLabel: 'Profil', body: b };
+  },
   meas(v) {
     const def = measDef(v.k) || MEAS[0], [k, label, lr] = def;
     const side = lr ? (ui.metric['meas-' + k] || 'L') : '';
@@ -1457,8 +1634,16 @@ const VIEWS = {
   },
 
   me() {
+    // 2.4.0 (Greg: „przeprojektuj Profil, żeby było optymalniej”): od góry to, co sprawdzane najczęściej —
+    // podsumowanie, rekordy, ciało, jedzenie; potem ustawienia, kopia, o aplikacji i dodatki.
     let b = backupBanner();
-    b += `<div class="list"><button class="list-row" data-a="weekGoal"><div class="grow"><div class="t">Cel tygodnia</div></div><div class="muted">${S.weekGoal} ${plural(S.weekGoal, 'dzień', 'dni', 'dni')}</div>${CHEV}</button></div>`; // v2.0.1
+    const totalSets = S.workouts.reduce((a, w) => a + wStats(w).sets, 0), first = S.workouts[S.workouts.length - 1];
+    b += `<div class="kv me-kv">
+      <div class="tile"><div class="k">Treningi</div><div class="v">${S.workouts.length}</div></div>
+      <div class="tile"><div class="k">Serie robocze</div><div class="v">${totalSets}</div></div>
+      <div class="tile"><div class="k">Rekordy</div><div class="v">${prCount()}</div></div>
+      <div class="tile"><div class="k">Od</div><div class="v me-since">${first ? esc(DF.dayY.format(first.start)) : '—'}</div></div></div>`;
+    b += recordsSection();
     const bw = [...S.body].sort((a, c) => a.d.localeCompare(c.d));
     const last = bw[bw.length - 1], prev = bw[bw.length - 2];
     b += '<div class="section-h">Waga ciała</div><div class="card">';
@@ -1471,32 +1656,59 @@ const VIEWS = {
       b += `<div class="empty-in">${emptyIcon('weight', 'sm')}<p class="muted">Brak pomiarów</p></div>`;
     }
     b += '<button class="btn btn-tinted" data-a="addBody">＋ Dodaj pomiar</button></div>';
-    if (bw.length) b += `<div class="list">${bw.slice(-5).reverse().map((x) => `<button class="list-row" data-a="bodyMenu" data-d="${x.d}"><div class="grow">${esc(DF.dayY.format(dayT(x.d)))}</div><div class="v">${fmt(x.kg, 1)} kg</div></button>`).join('')}</div>`;
+    if (bw.length) b += `<div class="list">${bw.slice(-3).reverse().map((x) => `<button class="list-row" data-a="bodyMenu" data-d="${x.d}"><div class="grow">${esc(DF.dayY.format(dayT(x.d)))}</div><div class="v">${fmt(x.kg, 1)} kg</div></button>`).join('')}</div>`;
 
-    b += foodSection();
     b += measSection();
+    b += foodSection();
+
+    b += `<div class="section-h">Ustawienia</div><div class="list"><button class="list-row" data-a="weekGoal"><div class="grow"><div class="t">Cel tygodnia</div></div><div class="muted">${S.weekGoal} ${plural(S.weekGoal, 'dzień', 'dni', 'dni')}</div>${CHEV}</button></div>`;
 
     b += `<div class="section-h">Kopia zapasowa</div><div class="card"><p>${S.lastBackup ? `Ostatnia: <b>${esc(DF.dayY.format(Date.parse(S.lastBackup)))}</b> (${daysAgoText(Date.parse(S.lastBackup))})` : 'Brak kopii'}</p>
-      <button class="btn btn-tinted" data-a="quickBackup">Zrób kopię</button>
-      <button class="btn btn-gray" data-a="restore">Przywróć</button></div>`;
-    // v2.0.3 (Greg): Skróty do pobrania prosto ze strony — każdy, komu Greg wyśle adres, ustawi wszystko sam.
-    // Pliki podpisane „dla każdego” (shortcuts sign --mode anyone), w src/shortcuts/. Nazwa Skrótu = nazwa pliku (kopia jest wołana po nazwie).
-    // target="_blank": w aplikacji z ikony plik otwiera się w Safari (pobieranie), a Siłka zostaje na miejscu.
-    b += `<div class="section-h">Skróty</div><div class="list">${SHORTCUT_FILES.filter((f) => f.k !== 'copy').map((f) => { const st = scState(f.k); return `<a class="list-row sc-get" href="${scUrl(f)}" download="${esc(f.name)}.shortcut" data-a="scGet" data-k="${f.k}" aria-label="${st ? `${f.name}, ${st.ok ? 'masz już' : 'pobrany'}` : `Pobierz Skrót ${f.name}`}"><span class="sc-ic" aria-hidden="true">${f.ic}</span><div class="grow"><div class="t">${scLabel(f.name)}</div>${st ? `<div class="s sc-have">✓ ${st.ok ? 'Masz już' : 'Pobrany'}${st.t ? ` · ${esc(daysAgoText(st.t))}` : ''}</div>` : `<div class="s">${f.sub}</div>`}</div><span class="row-btn${st ? ' gray' : ''}">${st ? 'Ponownie' : 'Pobierz'}</span></a>`; }).join('')}</div>
-      <p class="section-f">Pobierz → Dodaj skrót. Zrzut: Ustawienia → Dostępność → Dotyk → Stuknięcie w tył → Dwukrotne stuknięcie → Zrzuty ze Stravy i Fitatu.</p>`;
+      <div class="btn-row"><button class="btn btn-tinted" data-a="quickBackup">Zrób kopię</button><button class="btn btn-gray" data-a="restore">Przywróć</button></div></div>`;
 
-    const totalSets = S.workouts.reduce((a, w) => a + wStats(w).sets, 0);
-    b += `<div class="section-h">Statystyki</div><div class="list">
-      <div class="list-row"><div class="grow">Treningi</div><div class="v">${S.workouts.length}</div></div>
-      <div class="list-row"><div class="grow">Serie robocze</div><div class="v">${totalSets}</div></div>
-      <div class="list-row"><div class="grow">Własne ćwiczenia</div><div class="v">${S.custom.length}</div></div>
-      ${S.workouts.length ? `<div class="list-row"><div class="grow">Pierwszy trening</div><div class="v">${esc(DF.dayY.format(S.workouts[S.workouts.length - 1].start))}</div></div>` : ''}</div>`;
-    b += `<div class="section-h">O aplikacji</div><button class="card brand-card" data-a="checkUpdate" aria-label="Siłka, wersja ${VERSION}. Sprawdź aktualizację"><svg viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="lg-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C2C2E"/><stop offset="1" stop-color="#050505"/></linearGradient><linearGradient id="lg-r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D4FF3B"/><stop offset="1" stop-color="#30D158"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#lg-bg)"/><circle cx="512" cy="512" r="330" fill="none" stroke="#1E3B14" stroke-width="118"/><path d="M512 182 A330 330 0 1 1 198.1 410.0" fill="none" stroke="url(#lg-r)" stroke-width="118" stroke-linecap="round"/><g transform="translate(512 512) scale(0.46)" fill="#fff"><rect x="-420" y="-35" width="840" height="70" rx="35"/><rect x="-322" y="-165" width="72" height="330" rx="24"/><rect x="-388" y="-115" width="56" height="230" rx="20"/><rect x="250" y="-165" width="72" height="330" rx="24"/><rect x="332" y="-115" width="56" height="230" rx="20"/></g></svg><div class="grow"><div class="brand-name">Siłka</div><div class="small muted">Wersja ${VERSION}</div></div><span class="upd small muted" aria-live="polite">Sprawdź</span>${CHEV}</button><div class="list">
-      <div class="list-row"><div class="grow">Trwałe przechowywanie</div><div class="v">${persisted == null ? '—' : persisted ? 'włączone' : 'niepotwierdzone'}</div></div></div>
-      <p class="section-f credit">Model ciała: BodyParts3D, © The Database Center for Life Science, CC BY 4.0 (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">licencja</a>), zmodyfikowany.</p>`;
+    b += `<div class="section-h">O aplikacji</div><button class="card brand-card" data-a="checkUpdate" aria-label="Siłka, wersja ${VERSION}. Sprawdź aktualizację"><svg viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="lg-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C2C2E"/><stop offset="1" stop-color="#050505"/></linearGradient><linearGradient id="lg-r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D4FF3B"/><stop offset="1" stop-color="#30D158"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#lg-bg)"/><circle cx="512" cy="512" r="330" fill="none" stroke="#1E3B14" stroke-width="118"/><path d="M512 182 A330 330 0 1 1 198.1 410.0" fill="none" stroke="url(#lg-r)" stroke-width="118" stroke-linecap="round"/><g transform="translate(512 512) scale(0.46)" fill="#fff"><rect x="-420" y="-35" width="840" height="70" rx="35"/><rect x="-322" y="-165" width="72" height="330" rx="24"/><rect x="-388" y="-115" width="56" height="230" rx="20"/><rect x="250" y="-165" width="72" height="330" rx="24"/><rect x="332" y="-115" width="56" height="230" rx="20"/></g></svg><div class="grow"><div class="brand-name">Siłka</div><div class="small muted">Wersja ${VERSION}</div></div><span class="upd small muted" aria-live="polite">Sprawdź</span>${CHEV}</button>`;
+    if (persisted === false) b += '<div class="list"><div class="list-row"><div class="grow">Trwałe przechowywanie</div><div class="v">niepotwierdzone</div></div></div>'; // pokazuję tylko, gdy coś jest nie tak
+
+    // v2.0.3: Skróty do pobrania (dla każdego, komu Greg wyśle adres). 2.4.0 (Greg): pod „Siłka”, sekcja „Dodatki”;
+    // instrukcja Stuknięcia w tył tylko, gdy Skrótu jeszcze nie ma.
+    const scs = SHORTCUT_FILES.filter((f) => f.k !== 'copy'), need = scs.some((f) => !(scState(f.k) || {}).ok);
+    b += `<div class="section-h">Dodatki</div><div class="list">${scs.map((f) => { const st = scState(f.k); return `<a class="list-row sc-get" href="${scUrl(f)}" download="${esc(f.name)}.shortcut" data-a="scGet" data-k="${f.k}" aria-label="${st ? `${f.name}, ${st.ok ? 'masz już' : 'pobrany'}` : `Pobierz Skrót ${f.name}`}"><span class="sc-ic" aria-hidden="true">${f.ic}</span><div class="grow"><div class="t">${scLabel(f.name)}</div>${st ? `<div class="s sc-have">✓ ${st.ok ? 'Masz już' : 'Pobrany'}${st.t ? ` · ${esc(daysAgoText(st.t))}` : ''}</div>` : `<div class="s">${f.sub}</div>`}</div><span class="row-btn${st ? ' gray' : ''}">${st ? 'Ponownie' : 'Pobierz'}</span></a>`; }).join('')}</div>`;
+    if (need) b += '<p class="section-f">Pobierz → Dodaj skrót. Zrzut: Ustawienia → Dostępność → Dotyk → Stuknięcie w tył → Dwukrotne stuknięcie → Zrzuty ze Stravy i Fitatu.</p>';
+    b += '<p class="section-f credit">Model ciała: BodyParts3D, © The Database Center for Life Science, CC BY 4.0 (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">licencja</a>), zmodyfikowany.</p>';
     return { title: 'Profil', large: true, body: b };
   },
 };
+
+// ---------- Rekordy (2.4.0, Greg: „w Profilu oddzielna sekcja z Rekordami”) ----------
+function recentPRs(n = Infinity) { // pobite rekordy, najnowsze pierwsze (S.workouts: od najnowszego)
+  const out = [];
+  for (const w of S.workouts) {
+    const by = new Map(); // jedno ćwiczenie w jednym treningu = jeden wiersz
+    for (const p of w.prs || []) { const l = prLabel(p), g = by.get(p.exId); if (g) g.what += ` · ${l.what}: ${l.v}`; else by.set(p.exId, { name: l.name, what: `${l.what}: ${l.v}`, exId: p.exId, t: w.start }); }
+    for (const g of by.values()) { if (out.length >= n) return out; out.push(g); }
+  }
+  return out;
+}
+const prCount = () => S.workouts.reduce((a, w) => a + (w.prs || []).length, 0);
+function bestResults() { // najlepszy wynik każdego ćwiczenia (główna miara rodzaju), od najświeższego
+  const ids = [...new Set(S.workouts.flatMap((w) => w.items.map((it) => it.exId)))], out = [];
+  for (const id of ids) {
+    const e = exById(id), type = e.type;
+    if (!REC[type]) continue;
+    const rec = records(id, type), d = REC[type].find(([k]) => PRK[type].includes(k) && rec[k]) || REC[type].find(([k]) => rec[k]);
+    if (!d) continue;
+    const r = rec[d[0]];
+    out.push({ id, name: e.name, what: d[1], v: fmtVal(r.v, d[3], r.s, type), t: r.t });
+  }
+  return out.sort((a, b) => b.t - a.t);
+}
+const prRow = (x) => `<button class="list-row" data-a="openEx" data-id="${x.exId || x.id}"><span class="pr-ic" aria-hidden="true">${IC.trophy}</span><div class="grow"><div class="t">${esc(x.name)}</div><div class="s">${esc(x.what)}</div></div><div class="v small">${esc(DF.short ? DF.short.format(x.t) : DF.dayY.format(x.t))}</div>${CHEV}</button>`;
+function recordsSection() {
+  const n = prCount(), last = recentPRs(3);
+  let b = '<div class="section-h">Rekordy</div>';
+  if (!last.length) return b + `<div class="card"><div class="empty-in">${emptyIcon('results', 'sm')}<p class="muted">Brak rekordów</p></div></div>`;
+  return b + `<div class="list">${last.map(prRow).join('')}<button class="list-row" data-a="openRecords"><div class="grow">Wszystkie rekordy</div><div class="v">${n}</div>${CHEV}</button></div>`;
+}
 
 // ---------- Pomiary ciała (v1.9) ----------
 function measValText(k, lr) {
@@ -2454,30 +2666,54 @@ const SHEETS = {
     ${s.had ? '<p class="small muted" style="margin:0 4px">Ten dzień jest już zapisany — zostanie zastąpiony.</p>' : ''}</div>`;
   },
 
-  // v1.12: kalkulator talerzy — ile talerzy na każdą stronę gryfu.
+  // v1.12: kalkulator talerzy; 2.4.0 BUILD 12 (Greg: „jeden system dla wszystkich”): każde okno sprzętu = rysunek, stojak/siatka, − / +;
+  // dotyk sprzętu wpisuje ciężar do serii (`stackSet`). Masa ciała: „Dociążenie” — pas z talerzami albo guma do asysty.
   plates: () => {
-    const s = sheet, mode = dbOf(s.exId), title = mode ? (mode === 2 ? 'Hantle' : 'Hantel') : 'Talerze';
-    let b = `<p class="plates-kg">${fmt(s.kg, 2)} kg</p>`;
-    b += `<div class="seg" role="tablist" aria-label="Sprzęt">${[[0, 'Sztanga'], [1, 'Hantel'], [2, '2 hantle']].map(([v, l]) => `<button class="${v === mode ? 'on' : ''}" role="tab" aria-selected="${v === mode}" data-a="eqSet" data-v="${v}">${l}</button>`).join('')}</div>`;
-    if (mode) {
-      b += dumbbellSvg(s.kg, mode);
-      if (mode === 2) b += `<p class="center small muted">2 × ${fmt(s.kg, 2)} kg · razem ${fmt(s.kg * 2, 2)} kg</p>`;
-      return sheetWrap(title, b);
-    }
-    const bar = barOf(s.exId), r = platesFor(s.kg, bar);
-    b += `<div class="seg" role="tablist" aria-label="Gryf">${[0, 10, 15, 20].map((v) => `<button class="${v === bar ? 'on' : ''}" role="tab" aria-selected="${v === bar}" data-a="barSet" data-v="${v}">${v ? `Gryf ${v}` : 'Bez gryfu'}</button>`).join('')}</div>`;
-    if (!r) b += '<p class="center muted">Mniej niż sam gryf</p>';
-    else {
-      const keep = s.plKeep || 0; s.plKeep = 0; // v2.0.2: przy zmianie gryfu wspólne talerze zostają, reszta zjeżdża i wjeżdża
-      if (r.out.length) b += plateFanSvg(r.out, keep);
-      if (!r.out.length) b += `<p class="center muted">${r.rest ? `Za mało na talerze (brakuje ${fmt(r.rest, 2)} kg)` : 'Sam gryf'}</p>`;
-      else {
-        const side = r.out.reduce((a, p) => a + p, 0);
-        b += `<p class="center small muted">${bar ? `Gryf ${bar} kg + ` : ''}2 × ${fmt(side, 2)} kg</p>`; // v1.12.3 (Greg): bez listy pod rysunkiem — kg są na talerzach
-        if (r.rest) b += `<p class="center small muted">Brakuje ${fmt(r.rest, 2)} kg</p>`;
+    const s = sheet, mode = dbOf(s.exId), list = gearList(s.exId), now = gearMode(s.exId), kg = s.kg || 0;
+    const LAB = { bar: 'Sztanga', plates: 'Talerze', smith: 'Suwnica', db1: 'Hantel', db2: '2 hantle', stack: 'Szafa', kb: 'Kettla', sleeve: 'Jedna strona' };
+    const keep = s.plKeep || 0, cg = !!s.clampGo; s.plKeep = 0; s.clampGo = 0; // v2.0.2: wspólne talerze zostają, reszta zjeżdża i wjeżdża
+    if (isBwSheet(s)) {
+      const band = s.bwm === 'band';
+      let b = kbDefs() + `<p class="plates-kg">${kg ? (band ? '−' : '+') + fmt(kg, 2) : '—'} kg</p>`;
+      b += `<div class="seg" role="tablist" aria-label="Dociążenie">${[['belt', 'Pas'], ['band', 'Guma']].map(([k, l]) => `<button class="${(s.bwm || 'belt') === k ? 'on' : ''}" role="tab" aria-selected="${(s.bwm || 'belt') === k}" data-a="bwMode" data-v="${k}">${l}</button>`).join('')}</div>`;
+      if (band) {
+        const L = BANDS.map((x) => x[0]);
+        b += L.includes(kg) ? bandSvg(kg) : `<p class="center muted kb-miss">${kg ? `Nie ma gumy ${fmt(kg, 2)} kg` : 'Dotknij gumę'}</p>`;
+        return gearWrap('Dociążenie', b + sizeGrid(L, kg, bandMini, 'Gumy') + gearNudgeHtml('Słabsza', 'Mocniejsza'));
       }
+      const r = { out: plCur(s, plGeo(s)), rest: 0 }; r.rest = Math.max(0, Math.round((kg - plSum(r.out)) * 100) / 100);
+      b += plateFanSvg(r.out, keep, 'Na pasie', { belt: true, tap: true, clampGo: cg });
+      b += `<p class="center small muted">${r.out.length ? `${r.out.length} ${plural(r.out.length, 'talerz', 'talerze', 'talerzy')} na pasie${r.rest ? ` · brakuje ${fmt(r.rest, 2)} kg` : ''}` : 'Dotknij talerz na stojaku'}</p>`;
+      return gearWrap('Dociążenie', b + rackHtml(1) + gearNudgeHtml('2,5 kg', '2,5 kg'));
     }
-    return sheetWrap(title, b);
+    const title = now === 'stack' ? 'Szafa' : now === 'kb' ? 'Kettla' : mode ? (mode === 2 ? 'Hantle' : 'Hantel') : 'Talerze';
+    let b = `<p class="plates-kg">${kg ? fmt(kg, 2) : '—'} kg</p>`;
+    if (list.length > 1) b += `<div class="seg" role="tablist" aria-label="Sprzęt">${list.map((g) => `<button class="${g === now ? 'on' : ''}" role="tab" aria-selected="${g === now}" data-a="eqSet" data-v="${g === 'db1' ? 1 : g === 'db2' ? 2 : g === 'stack' ? 3 : g === 'kb' ? 4 : 0}">${LAB[g]}</button>`).join('')}</div>`;
+    if (now === 'stack') {
+      const step = stepOf(s.exId);
+      b += `<div class="seg" role="tablist" aria-label="Skok sztabek">${[2.5, 5, 10].map((v) => `<button class="${v === step ? 'on' : ''}" role="tab" aria-selected="${v === step}" data-a="stackStep" data-v="${v}">Skok ${fmt(v, 1)}</button>`).join('')}</div>`;
+      return gearWrap(title, b + stackHtml(kg, step));
+    }
+    if (now === 'kb') return gearWrap(title, b + kettleHtml(kg) + gearNudgeHtml('Mniejsza', 'Większa'));
+    if (mode) {
+      if (kg > 0 && kg <= DB_MAX) b += dumbbellSvg(kg, mode);
+      else b += `<p class="center muted kb-miss">${kg > DB_MAX ? `Hantle są do ${DB_MAX} kg` : 'Dotknij hantel'}</p>`;
+      if (mode === 2 && kg) b += `<p class="center small muted">2 × ${fmt(kg, 2)} kg · razem ${fmt(kg * 2, 2)} kg</p>`;
+      return gearWrap(title, b + sizeGrid(DB_SIZES, kg, dbMini, 'Hantle') + gearNudgeHtml(kg <= 10 ? '1 kg' : '2,5 kg', kg < 10 ? '1 kg' : '2,5 kg'));
+    }
+    const one = now === 'sleeve', n = one ? 1 : 2, bar = barOf(s.exId), own = exById(s.exId).custom;
+    const bars = now === 'plates' ? [] : now === 'bar' && !own ? [10, 15, 20] : [0, 10, 15, 20]; // 2.4.0: sztanga zawsze ma gryf, maszyna go nie ma
+    // T-bar, landmine: „Same talerze” = w serii zapisujesz tylko talerze (najczęściej); „Gryf …” = gryf wliczony w ciężar
+    if (bars.length) b += `<div class="seg" role="tablist" aria-label="Gryf">${bars.map((v) => `<button class="${v === bar ? 'on' : ''}" role="tab" aria-selected="${v === bar}" data-a="barSet" data-v="${v}">${v ? `Gryf ${v}` : one ? 'Same talerze' : 'Bez gryfu'}</button>`).join('')}</div>`;
+    const r = { out: plCur(s, { bar, n }), rest: 0 }; r.rest = kg >= bar ? Math.max(0, Math.round((kg - bar - plSum(r.out) * n) * 100) / 100) : 0;
+    b += plateFanSvg(r.out, keep, one ? 'Na jedną końcówkę' : 'Na każdą stronę', { tap: true, clampGo: cg });
+    if (kg && kg < bar) b += '<p class="center small muted">Mniej niż sam gryf</p>';
+    else if (!r.out.length) b += `<p class="center small muted">${kg && r.rest ? `Za mało na talerze (brakuje ${fmt(r.rest, 2)} kg)` : 'Dotknij talerz na stojaku'}</p>`;
+    else {
+      const side = r.out.reduce((a, p) => a + p, 0);
+      b += `<p class="center small muted">${bar ? `Gryf ${bar} kg + ` : ''}${one ? `${fmt(side, 2)} kg na jedną końcówkę` : `2 × ${fmt(side, 2)} kg`}${r.rest ? ` · brakuje ${fmt(r.rest, 2)} kg` : ''}</p>`; // v1.12.3 (Greg): bez listy pod rysunkiem — kg są na talerzach
+    }
+    return gearWrap(title, b + rackHtml(n) + gearNudgeHtml('2,5 kg', '2,5 kg'));
   },
 
   summary: () => {
@@ -2575,7 +2811,7 @@ function moveItem(w, i, dir) {
 }
 
 // ---------- Kopia zapasowa ----------
-const backupJSON = () => JSON.stringify({ app: 'greg-gym', format: 1, version: VERSION, exportedAt: new Date().toISOString(), data: { workouts: S.workouts, custom: S.custom, body: S.body, meas: S.meas, food: S.food, rest: S.rest, plans: S.plans, setup: S.setup, bars: S.bars, dbn: S.dbn, goals: S.goals, weekGoal: S.weekGoal } }, null, 1);
+const backupJSON = () => JSON.stringify({ app: 'greg-gym', format: 1, version: VERSION, exportedAt: new Date().toISOString(), data: { workouts: S.workouts, custom: S.custom, body: S.body, meas: S.meas, food: S.food, rest: S.rest, plans: S.plans, setup: S.setup, bars: S.bars, dbn: S.dbn, stack: S.stack, goals: S.goals, weekGoal: S.weekGoal } }, null, 1);
 // v1.9: kopia jednym stuknięciem — dane do schowka, potem Skrót „Kopia zapasowa” (do v2.0.5 „GREG Gym kopia”) zapisuje plik w folderze Skróty w iCloud.
 // Schowek musi być zapisany od razu w obsłudze dotknięcia (wymóg iPhone'a), dlatego bez await przed writeText.
 // v2.2.3 (Greg, nagranie: „nie kieruj do Skrótów, zostań w apce”): „Zrób kopię” = arkusz udostępniania z plikiem nad Siłką
@@ -2623,6 +2859,7 @@ function applyRestore(o, ws) {
   if (o.data.setup) S.setup = cleanSetup(o.data.setup);
   if (o.data.bars) S.bars = cleanBars(o.data.bars);
   if (o.data.dbn) S.dbn = cleanDbn(o.data.dbn);
+  if (o.data.stack) S.stack = cleanStack(o.data.stack);
   if (o.data.goals) S.goals = cleanGoals(o.data.goals); // v1.16 — starsze kopie: cele zostają obecne
   if (o.data.weekGoal) S.weekGoal = cleanWeekGoal(o.data.weekGoal); // v2.0.1
   S.lastBackup = o.exportedAt || null;
@@ -3413,13 +3650,8 @@ const ACTIONS = {
     const note = s.n != null
       ? { label: 'Usuń notatkę serii', run: () => { delete s.n; persist(); render(); } }
       : { label: 'Dodaj notatkę do serii', run: () => { s.n = ''; persist(); render(); const el = document.querySelector(`.set-note[data-i="${d.i}"][data-j="${d.j}"]`); if (el) el.focus(); } };
-    const acts = [];
-    if (itemType(it) === 'wr') { // v1.12: talerze dla ciężaru tej serii (albo z poprzedniego razu)
-      const p = prevMatch(prevSets(it.exId, w), it.sets, +d.j) || (+d.j > 0 ? it.sets[+d.j - 1] : null);
-      const kg = s.w > 0 ? s.w : p && p.w > 0 ? p.w : null;
-      const md = dbOf(it.exId);
-      if (kg) acts.push({ label: `${md ? (md === 2 ? 'Hantle' : 'Hantel') : 'Talerze'} (${fmt(kg, 2)} kg)`, run: () => openSheet({ type: 'plates', exId: it.exId, kg }) });
-    }
+    const acts = [], ge = gearEntry(w, +d.i, +d.j);
+    if (ge) acts.push(ge);
     acts.push(
       { label: s.warm ? 'Zmień na serię roboczą' : 'Zmień na rozgrzewkową', run: () => { s.warm = !s.warm; persist(); render(); } },
       note,
@@ -3557,7 +3789,7 @@ const ACTIONS = {
   delExGo(d) {
     S.custom = S.custom.filter((e) => e.id !== d.id);
     for (const p of S.plans) for (const day of p.days) day.items = day.items.filter((x) => x.exId !== d.id); // v1.12
-    delete S.setup[d.id]; delete S.bars[d.id]; delete S.dbn[d.id];
+    delete S.setup[d.id]; delete S.bars[d.id]; delete S.dbn[d.id]; delete S.stack[d.id];
     EXMAP = null; save(); back();
   },
 
@@ -3665,7 +3897,7 @@ const ACTIONS = {
   barSet(d) {
     const s = sheet, nb = +d.v, ob = barOf(s.exId);
     if (nb === ob) return;
-    const a = (platesFor(s.kg, ob) || { out: [] }).out, b = (platesFor(s.kg, nb) || { out: [] }).out;
+    const n = sidesOf(s.exId), a = (platesFor(s.kg, ob, n) || { out: [] }).out, b = (platesFor(s.kg, nb, n) || { out: [] }).out;
     let k = 0;
     while (k < a.length && k < b.length && a[k] === b[k]) k++;
     S.bars[s.exId] = nb; save();
@@ -3688,7 +3920,8 @@ const ACTIONS = {
     const e = exById(sheet.exId), g = goalRead();
     const bad = (m) => { toast(m); return null; };
     let x = null;
-    if (e.type === 'wr') x = g.w > 0 && g.w <= 1000 ? { w: g.w, r: Math.min(Math.max(Math.round(g.r || 1), 1), 100) } : bad('Wpisz ciężar');
+    if (e.type === 'wr' && g.w > dbCap(e.id)) x = bad(`Hantle do ${DB_MAX} kg`);
+    else if (e.type === 'wr') x = g.w > 0 && g.w <= 1000 ? { w: g.w, r: Math.min(Math.max(Math.round(g.r || 1), 1), 100) } : bad('Wpisz ciężar');
     else if (e.type === 'bw') x = g.r >= 1 && g.r <= 1000 ? { r: Math.round(g.r), ...(g.w > 0 ? { w: g.w } : {}) } : bad('Wpisz powtórzenia');
     else if (e.type === 'time') x = g.t > 0 ? { t: Math.round(g.t) } : bad('Wpisz czas');
     else if (e.type === 'dist') x = g.d > 0 ? { d: Math.round(g.d) } : bad('Wpisz dystans');
@@ -3710,6 +3943,39 @@ const ACTIONS = {
     });
   },
   eqSet(d) { S.dbn[sheet.exId] = +d.v; save(); renderSheet(); },
+  stackOpen(d) { const w = curW(), it = w && w.items[+d.i]; if (it) openStack(+d.i, stackRow(it)); },
+  stackPick(d) { stackSet(+d.v); },
+  // 2.4.0 BUILD 12: talerze ze stojaka na gryf / pas, zdejmowanie stuknięciem, − / +, Pas | Guma
+  plOn(d) {
+    const s = sheet, g = plGeo(s), old = plCur(s, g), nk = g.bar + (plSum(old) + +d.v) * g.n;
+    if (nk > gearCap(s)) { toast(`Najwięcej ${fmt(gearCap(s), 0)} kg`); return; }
+    s.pl = [...old, +d.v]; s.plKeep = old.length; s.clampGo = 1; stackSet(nk);
+  },
+  plOff(d) {
+    const s = sheet, g = plGeo(s), k = +d.k, old = plCur(s, g), nk = g.bar + plSum(old.slice(0, k)) * g.n;
+    const go = () => { if (sheet !== s) return; s.pl = old.slice(0, k); s.plKeep = k; s.clampGo = 1; stackSet(nk); };
+    const els = [...document.querySelectorAll('#sheet-root .plate-fan .pl')].filter((el, i) => el.classList.contains('clamp') || i >= k);
+    if (reduceMotion() || !els.length) { go(); return; }
+    els.reverse().forEach((el, i) => { el.style.setProperty('--d', i * 45 + 'ms'); el.classList.add('pl-out'); });
+    setTimeout(go, 200 + els.length * 45);
+  },
+  gearNudge(d) {
+    const s = sheet, dir = +d.v, kg = s.kg || 0, now = gearMode(s.exId);
+    const pick = (L) => { const nx = dir > 0 ? L.find((x) => x > kg + 1e-9) : [...L].reverse().find((x) => x < kg - 1e-9); if (nx != null) stackSet(nx); else if (dir < 0 && kg) stackSet(0); };
+    if (isBwSheet(s) && s.bwm === 'band') return pick(BANDS.map((x) => x[0]));
+    if (!isBwSheet(s) && now === 'kb') return pick(KB_SIZES);
+    if (!isBwSheet(s) && dbOf(s.exId)) return pick(DB_SIZES);
+    const g = plGeo(s), nk = Math.max(g.bar, kg) + dir * 2.5, v = nk < g.bar ? (dir < 0 && kg > g.bar ? g.bar : 0) : nk;
+    s.plKeep = plKeep(plCur(s, g), plOut(v, g)); s.clampGo = 1; s.pl = null; stackSet(v);
+  },
+  gearDone() { // BUILD 12 (Greg): „Gotowe” wpisuje pokazany ciężar (np. z poprzedniego razu), gdy seria jest pusta
+    const s = sheet, w = curW(), it = w && w.items[s.i], set = it && it.exId === s.exId ? it.sets[s.j] : null;
+    if (set && set.w == null && s.kg) stackSet(s.kg);
+    closeSheet();
+  },
+  bwMode(d) { const s = sheet; if ((s.bwm || 'belt') === d.v) return; s.bwm = d.v; if (s.kg) stackSet(0); else renderSheet(); },
+  stackNudge(d) { stackSet((sheet.kg || 0) + +d.v); },
+  stackStep(d) { S.stack[sheet.exId] = +d.v; save(); renderSheet(); },
   weekGoal() { openSheet({ type: 'weekgoal' }); }, // v2.0.1
   weekGoalSet(d) { S.weekGoal = cleanWeekGoal(d.v); save(); renderSheet(); render(); }, // v1.12.2: sztanga / hantel / 2 hantle
 
@@ -3772,6 +4038,7 @@ const ACTIONS = {
 
   addMeas() { openSheet({ type: 'meas' }); },
   openMeas(d) { push({ view: 'meas', k: d.k }); },
+  openRecords() { push({ view: 'records' }); },
   warmAdd(d) { const w = curW(), it = w && w.items[+d.i]; if (it) addWarmup(w, it); },
   // v2.0.23 (wybór Grega): stuknięcie w podpowiedź wpisuje jej liczby do pustych serii roboczych (nie nadpisuje wpisanych).
   hintFill(d) {
@@ -4265,6 +4532,28 @@ document.addEventListener('touchstart', (e) => {
 document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.list > .list-row[data-a="planItemMenu"]')) e.preventDefault(); });
 
 // ---------- Zdarzenia ----------
+// 2.4.0 BUILD 12 (Greg): przytrzymanie pola KG / +KG = okno sprzętu tej serii; zwykłe stuknięcie = klawiatura jak dotąd.
+let kgHold = null;
+const kgHoldEnd = (e) => { if (!kgHold) return; clearTimeout(kgHold.tm); if (kgHold.fired && e.cancelable) e.preventDefault(); kgHold = null; };
+document.addEventListener('touchstart', (e) => {
+  const el = e.target.closest && e.target.closest('input.sin[data-f="w"]');
+  if (!el || e.touches.length > 1) return;
+  const t = e.touches[0], i = +el.dataset.i, j = +el.dataset.j;
+  const h = kgHold = { x: t.clientX, y: t.clientY, fired: false };
+  h.tm = setTimeout(() => {
+    const ge = gearEntry(curW(), i, j);
+    if (!ge || kgHold !== h) return;
+    h.fired = true; el.blur(); haptic(); ge.run();
+  }, 420);
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (!kgHold || kgHold.fired) return;
+  const t = e.touches[0];
+  if (Math.hypot(t.clientX - kgHold.x, t.clientY - kgHold.y) > 8) { clearTimeout(kgHold.tm); kgHold = null; }
+}, { passive: true });
+document.addEventListener('touchend', kgHoldEnd, { passive: false });
+document.addEventListener('touchcancel', kgHoldEnd, { passive: true });
+
 document.addEventListener('click', (ev) => {
   const t = ev.target;
   if (t.matches && t.matches('.hap-tap > input')) return; // drugie, sztuczne kliknięcie z etykiety — akcja już zaplanowana
@@ -4309,6 +4598,7 @@ document.addEventListener('input', (ev) => {
   else if (f === 'sm') { const n = num(el.value); s.d = n == null ? null : Math.round(n < 10 ? n * 1000 : n); } // pływanie: metry, „1,5” = 1,5 km
   else if (f === 'rir') { const v = num(el.value); s.rir = v == null ? null : Math.min(10, Math.max(0, Math.round(v))); persist(); return; } // v1.12
   else s[f] = num(el.value);
+  if (f === 'w' && s.w > dbCap(it.exId)) { s.w = DB_MAX; el.value = String(DB_MAX); toast(`Hantle do ${DB_MAX} kg`); }
   if (f === 'r' && s.r != null) s.r = Math.round(s.r);
   persist();
   const type = itemType(it), row = el.closest('.srow');

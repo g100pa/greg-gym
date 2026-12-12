@@ -270,12 +270,13 @@ function voiceCommit(res) {
   voiceUndo = S.active ? clone(S.active) : null;
   if (!S.active) S.active = { id: uid(), start: Date.now(), note: '', items: [] };
   const w = S.active, names = [];
-  let lastItem = null, lastSet = null;
+  let lastItem = null, lastSet = null, capped = false;
   for (const it of res) {
     let item = null;
     for (let k = w.items.length - 1; k >= 0; k--) if (w.items[k].exId === it.ex.id) { item = w.items[k]; break; }
     if (!item) { item = { exId: it.ex.id, note: null, sets: [] }; w.items.push(item); }
     for (const s of it.sets) {
+      if (s.w > dbCap(it.ex.id)) { s.w = DB_MAX; capped = true; } // 2.4.0
       const slot = item.sets.find((x) => !x.done && !setValid(x, it.ex.type) && !!x.warm === !!s.warm);
       if (slot) Object.assign(slot, s, { done: true }); else item.sets.push({ ...s, done: true });
       lastItem = item; lastSet = s;
@@ -288,7 +289,7 @@ function voiceCommit(res) {
   cheerGoals(w, 500); // 2.4.0
   // Przerwa rusza też po zapisie głosem — chwilę później i bez włączania dźwięku w trakcie dyktowania.
   if (lastItem) setTimeout(() => { if (S.active && S.active.items.includes(lastItem) && !S.active.rest) startRest(lastItem, lastSet, false); }, 600);
-  toast(`Zapisano: ${names.join('; ')}`, { a: 'voiceUndo', label: 'Cofnij' });
+  toast(`${capped ? `Hantle do ${DB_MAX} kg. ` : ''}Zapisano: ${names.join('; ')}`, { a: 'voiceUndo', label: 'Cofnij' });
   const vc = document.querySelector('.voice-card'); // v2.2.0: zielony ✓ po zapisie
   if (vc) { vc.classList.add('saved'); setTimeout(() => vc.isConnected && vc.classList.remove('saved'), 1400); }
 }
