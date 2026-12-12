@@ -32,6 +32,9 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--label); }
+/* 2.4.0: jak w aplikacji systemowej — napisów nie da się zaznaczyć ani przytrzymać do „Kopiuj”; w polach do pisania bez zmian. */
+html { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 body {
   font: 17px/1.35 var(--font);
   -webkit-font-smoothing: antialiased;
@@ -871,4 +874,5 @@ html.behind #main { box-shadow: 0 100vh 0 #232326; } /* krótka strona — karta
 .kb-cell svg[viewBox="0 0 40 26"] { width: 36px; height: 24px; margin: 6px 0; }
 .plate-fan .pl[data-a] { cursor: pointer; }
 .kb-grid + .stack-nudge { margin-top: 10px; }
-.sin[data-f="w"] { -webkit-touch-callout: none; } /* BUILD 12: przytrzymanie KG = sprzęt, bez dymka systemowego */
+.kgw { display: block; min-width: 0; } /* 2.4.0: pole KG — stuknięcie i przytrzymanie obsługuje opakowanie */
+.kgw > .sin:not(:focus) { pointer-events: none; }

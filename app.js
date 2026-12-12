@@ -3,7 +3,7 @@
 'use strict';
 
 const VERSION = '2.4.0';
-const BUILD = 12; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
+const BUILD = 13; // ukryty numer wgrania — równy BUILD w sw.js (opis tam) // 2.0 zamknięta na 2.0.11 (Greg, 2026-12-11); 2.0.12+ = tylko poprawki błędów
 const STORE_KEY = 'greggym.v1';
 const BACKUP_DAYS = 7;
 
@@ -1977,7 +1977,7 @@ function itemCard(w, it, i, mode = 'active') {
       <span class="prev">${!p ? '—' : run ? [p.d > 0 ? fmtDist(p.d) : '', p.t > 0 ? fmtTime(p.t) : ''].filter(Boolean).map(esc).join('<br>') : esc(setShort(p, e.type)).split(' · ').join('<br>')}</span>
       ${run ? (e.type === 'swim' ? `<input class="sin" data-f="sm" ${d} inputmode="decimal" autocomplete="off" value="${s.d != null ? s.d : ''}" placeholder="${ph && ph.d != null ? ph.d : ''}" aria-label="Dystans w metrach, seria ${lab}">`
       : `<input class="sin" data-f="km" ${d} inputmode="decimal" autocomplete="off" value="${kmIn(s.d)}" placeholder="${ph && ph.d != null ? esc(kmIn(ph.d)) : ''}" aria-label="Dystans w km, seria ${lab}">`)
-    : `<input class="sin" data-f="w" ${d} inputmode="decimal" autocomplete="off" value="${fmtIn(s.w)}" placeholder="${ph && ph.w != null ? esc(fmtIn(ph.w)) : ''}" aria-label="${T.cols[0]}, seria ${lab}">`}
+    : `<span class="kgw" data-a="kgTap"><input class="sin" data-f="w" ${d} inputmode="decimal" autocomplete="off" value="${fmtIn(s.w)}" placeholder="${ph && ph.w != null ? esc(fmtIn(ph.w)) : ''}" aria-label="${T.cols[0]}, seria ${lab}"></span>`}
       <input class="sin" data-f="${T.in2 || T.f2}" ${d} inputmode="${T.f2 === 'r' ? 'numeric' : 'decimal'}" autocomplete="off" value="${esc(f2In(s, e.type))}" placeholder="${ph ? esc(f2In(ph, e.type)) : ''}" aria-label="${run ? 'Czas (minuty albo min:s)' : T.cols[1]}, seria ${lab}">
       ${rir ? `<input class="sin" data-f="rir" ${d} inputmode="numeric" autocomplete="off" value="${s.rir != null ? s.rir : ''}" placeholder="${p && p.rir != null ? p.rir : ''}" aria-label="RIR — powtórzenia w zapasie, seria ${lab}">` : ''}
       <button class="check" data-a="check" ${d} aria-label="Seria ${lab} zrobiona" aria-pressed="${!!s.done}">✓${HAP_TAP}</button>
@@ -4532,27 +4532,40 @@ document.addEventListener('touchstart', (e) => {
 document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.list > .list-row[data-a="planItemMenu"]')) e.preventDefault(); });
 
 // ---------- Zdarzenia ----------
-// 2.4.0 BUILD 12 (Greg): przytrzymanie pola KG / +KG = okno sprzętu tej serii; zwykłe stuknięcie = klawiatura jak dotąd.
+// 2.4.0 (Greg): przytrzymanie pola KG / +KG = okno sprzętu tej serii; zwykłe stuknięcie = klawiatura.
+// Pole leży w opakowaniu .kgw i póki w nim nie piszesz, nie łapie dotyku (bez lupy i zaznaczania iPhone'a),
+// a przewijanie i przesuwanie serii działają jak wszędzie (nic nie jest blokowane przy dotknięciu).
+ACTIONS.kgTap = (d, box) => {
+  const el = box.firstElementChild;
+  if (el === document.activeElement) return;
+  el.focus();
+  try { const n = el.value.length; el.setSelectionRange(n, n); } catch (x) { /* bez kursora na końcu */ }
+};
 let kgHold = null;
-const kgHoldEnd = (e) => { if (!kgHold) return; clearTimeout(kgHold.tm); if (kgHold.fired && e.cancelable) e.preventDefault(); kgHold = null; };
+const kgDrop = () => { if (kgHold) { clearTimeout(kgHold.tm); kgHold = null; } };
 document.addEventListener('touchstart', (e) => {
-  const el = e.target.closest && e.target.closest('input.sin[data-f="w"]');
-  if (!el || e.touches.length > 1) return;
+  kgDrop();
+  const box = e.target.closest && e.target.closest('.kgw');
+  if (!box || e.touches.length > 1) return;
+  const el = box.firstElementChild;
+  if (el === document.activeElement) return; // już piszesz w tym polu — zwykłe zachowanie iPhone'a
   const t = e.touches[0], i = +el.dataset.i, j = +el.dataset.j;
   const h = kgHold = { x: t.clientX, y: t.clientY, fired: false };
   h.tm = setTimeout(() => {
-    const ge = gearEntry(curW(), i, j);
-    if (!ge || kgHold !== h) return;
-    h.fired = true; el.blur(); haptic(); ge.run();
+    const ge = kgHold === h && box.isConnected && gearEntry(curW(), i, j);
+    if (!ge) return;
+    h.fired = true; swp = null; // po otwarciu okna ruch palca nie przesuwa już wiersza
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    haptic(); ge.run();
   }, 420);
 }, { passive: true });
 document.addEventListener('touchmove', (e) => {
   if (!kgHold || kgHold.fired) return;
   const t = e.touches[0];
-  if (Math.hypot(t.clientX - kgHold.x, t.clientY - kgHold.y) > 8) { clearTimeout(kgHold.tm); kgHold = null; }
+  if (Math.hypot(t.clientX - kgHold.x, t.clientY - kgHold.y) > 8) kgDrop();
 }, { passive: true });
-document.addEventListener('touchend', kgHoldEnd, { passive: false });
-document.addEventListener('touchcancel', kgHoldEnd, { passive: true });
+document.addEventListener('touchend', (e) => { if (kgHold && kgHold.fired && e.cancelable) e.preventDefault(); kgDrop(); }, { passive: false }); // po przytrzymaniu bez „stuknięcia”
+document.addEventListener('touchcancel', kgDrop, { passive: true });
 
 document.addEventListener('click', (ev) => {
   const t = ev.target;
